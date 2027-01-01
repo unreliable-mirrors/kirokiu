@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join } from "node:path";
 import { version } from "../../package.json";
 import { lives, startOf, thisProcess } from "../../src/platform/process.ts";
-import { findOrStartService, findService } from "../../src/service/client.ts";
+import { findOrStartService, findService, Service } from "../../src/service/client.ts";
 import { Store } from "../../src/service/database.ts";
 import { databaseFile, readLiveService, writeServiceInfo } from "../../src/service/files.ts";
 import type { Hello } from "../../src/service/protocol.ts";
@@ -133,6 +133,27 @@ describe.concurrent("the service", () => {
     expect(second.granted).rejects.toThrow("gave up");
     await first.end({ result: "passed", exitCode: 0 });
     expect(world.rows().map(({ state }) => state)).toEqual(["passed", "stopped"]);
+  }, 60_000);
+
+  test("one that gives up just while it connects leaves nothing behind", async () => {
+    await using world = await World.open();
+    const service = await world.service();
+    const { connect } = Service.prototype;
+    let turn: Turn | undefined;
+    Service.prototype.connect = function () {
+      const socket = connect.call(this);
+      if (this.pid === service.pid) void turn!.end({ result: "stopped", exitCode: null });
+      return socket;
+    };
+    try {
+      turn = new Turn(request(), { home: world.home, script });
+      expect(turn.granted).rejects.toThrow("gave up");
+      // Long enough for the connection that was on its way.
+      await Bun.sleep(1_000);
+      expect(await service.status()).toMatchObject({ running: 0, waiting: 0 });
+    } finally {
+      Service.prototype.connect = connect;
+    }
   }, 60_000);
 
   test("a second service ends by itself, even if the settings name another port by now", async () => {
