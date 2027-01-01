@@ -1,0 +1,58 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+
+  # A clean computer: kirokiu comes from GitHub, as for everybody, and is called from another folder.
+  # The checkout is only for the script that looks at the result, and for what it compares with.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: source
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: source/.bun-version
+      - name: Install from GitHub
+        run: |
+          bun install -g "github:$GITHUB_REPOSITORY#$GITHUB_SHA"
+          bun pm bin -g >> "$GITHUB_PATH"
+        env:
+          # Only against GitHub's limit for requests without a name, which the runners share.
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Call it by its name
+        working-directory: ${{ runner.temp }}
+        run: |
+          kirokiu --version
+          kirokiu sop
+      - name: Check it, with awkward arguments too
+        working-directory: ${{ runner.temp }}
+        run: bun "$GITHUB_WORKSPACE/source/test/installed.ts"
