@@ -3,19 +3,27 @@
 
 import { ptr } from "bun:ffi";
 import { basename } from "node:path";
-import { lives, startOf } from "./process.ts";
+import { lives, startOf, thisProcess } from "./process.ts";
 import { kernel32 } from "./windows.ts";
 
 const lookEveryMs = 200;
+
+/** Only an installed one has a kirokiu.exe. A copy of the repo is called through Bun. */
+const isInstalled = /[\\/]node_modules[\\/]/.test(import.meta.path);
 
 /** Calls `then` once kirokiu.exe is gone, if it is what started this process. */
 export function whenShimEnds(then: () => void): void {
   if (process.platform !== "win32") return;
   const pid = process.ppid;
-  if (nameOf(pid) !== "kirokiu.exe") return;
   const started = startOf(pid);
+  // It was ended while Bun was still starting, and its id may belong to somebody else by now.
+  if (started === null || BigInt(started) > BigInt(thisProcess().started)) {
+    if (isInstalled) then();
+    return;
+  }
+  if (nameOf(pid) !== "kirokiu.exe") return;
   const timer = setInterval(() => {
-    if (started !== null && lives({ pid, started })) return;
+    if (lives({ pid, started })) return;
     clearInterval(timer);
     then();
   }, lookEveryMs);

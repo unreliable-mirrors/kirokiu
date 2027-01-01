@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { lives } from "../src/platform/process.ts";
@@ -60,6 +60,43 @@ test("ending the installed command by force ends what it runs, also where it is 
   process.kill(run.pid, "SIGKILL");
   await until("its end", () => !lives(command));
 }, 30_000);
+
+/** Whether all that has its outputs is gone soon: they close only then. */
+const isGone = (child: ReturnType<World["spawn"]>) =>
+  Promise.race([outcome(child).then(() => true), Bun.sleep(10_000).then(() => false)]);
+
+test("ending the installed tail or wait by force leaves nothing behind that goes on looking", async () => {
+  await using world = await World.open();
+  await world.readyService();
+  const own = { ...env, KIROKIU_HOME: world.home };
+  world.spawn([bin, "run", "x", "--", process.execPath, join(import.meta.dir, "runner/child.ts"), "lines", "1"], own);
+  await until("the run", () => world.children().lines);
+  for (const command of ["tail", "wait"]) {
+    const looks = world.spawn([bin, command, "1"], own);
+    await Bun.sleep(1_000);
+    expect(looks.exitCode).toBeNull();
+    looks.kill("SIGKILL");
+    expect(await isGone(looks)).toBe(true);
+  }
+}, 40_000);
+
+test.if(process.platform === "win32")("ending kirokiu.exe while Bun is still starting ends it too, and nothing is run", async () => {
+  await using world = await World.open();
+  await world.readyService();
+  // Before the first line of kirokiu.
+  writeFileSync(join(world.home, "early.ts"), `process.kill(process.ppid, "SIGKILL");\nawait Bun.sleep(300);\nawait Bun.write("killed", "");\n`);
+  const own = { ...env, KIROKIU_HOME: world.home, BUN_OPTIONS: "--preload=./early.ts" };
+  world.spawn([bin, "hold", "first"], { ...env, KIROKIU_HOME: world.home });
+  await until("the first", () => world.rows()[0]?.state === "running");
+  for (const words of [["run", "x", "--", "cmd", "/d", "/c", "mkdir started"], ["wait", "1"]]) {
+    // Through a cmd that ends with it, so that Windows forgets kirokiu.exe altogether.
+    expect(await isGone(world.spawn(["cmd", "/d", "/c", bin, ...words], own, world.home))).toBe(true);
+    expect(existsSync(join(world.home, "killed"))).toBe(true);
+    rmSync(join(world.home, "killed"));
+  }
+  expect(existsSync(join(world.home, "started"))).toBe(false);
+  expect(world.rows()).toHaveLength(1);
+}, 40_000);
 
 describe.concurrent("the installed hold", () => {
   const caller = (world: World) => {

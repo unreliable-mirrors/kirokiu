@@ -3,6 +3,7 @@ import { exitCodes } from "../errors.ts";
 import { kirokiuHome } from "../home.ts";
 import { exitWith } from "../platform/exit.ts";
 import { lives } from "../platform/process.ts";
+import { whenShimEnds } from "../platform/shim.ts";
 import { LogReader } from "../runner/log-reader.ts";
 import { writeAll } from "../runner/output.ts";
 import { say } from "../runner/run.ts";
@@ -32,6 +33,7 @@ Otherwise with ${exitCodes.failed} if the run has no output to show, ${exitCodes
     all: { type: "flag", help: `everything from its beginning, and not only the last ${lastLines} lines` },
   },
   async run({ args, options }) {
+    whenShimEnds(() => exitWith(exitCodes.failed));
     // Nothing that still goes on here may hold up the end.
     return exitWith(await tail(Number(args[0]), options.all));
   },

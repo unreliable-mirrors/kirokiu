@@ -146,6 +146,21 @@ describe.concurrent("kirokiu tail", () => {
     expect(some.heard.exitCode).toBe(0);
   }, 60_000);
 
+  test("ends as soon as nobody reads it any more", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    world.spawn(run("x", ...child("lines", "3")));
+    await until("the lines", () => world.children().lines);
+    const tail = world.spawn([...kirokiu, "tail", "1"]);
+    const reader = tail.stdout.getReader();
+    await reader.read();
+    await reader.cancel();
+    go(world);
+    expect(await tail.exited).toBe(0);
+    // Otherwise it would have said how the run ended.
+    expect(await new Response(tail.stderr).text()).toBe("");
+  }, 60_000);
+
   test("a run that waits is told once, and followed from its first line once it starts", async () => {
     await using world = await World.open();
     await world.readyService();
