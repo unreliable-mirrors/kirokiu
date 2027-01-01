@@ -8,11 +8,11 @@
 
 import type { Config } from "../config.ts";
 import type { ProcessId } from "../platform/process.ts";
-import { schedule } from "../scheduler/schedule.ts";
+import { expectedEnd, schedule } from "../scheduler/schedule.ts";
 import type { Computer, Decision, RunId } from "../scheduler/types.ts";
 import type { Costs } from "./costs.ts";
 import type { RunRow, Store } from "./database.ts";
-import type { Ending, QueueView, RunnerMessage, ServiceMessage, Use } from "./protocol.ts";
+import type { Ending, EndState, OneRun, QueueView, RunnerMessage, ServiceMessage, Use } from "./protocol.ts";
 
 /** The connection of a runner. */
 export interface Runner {
@@ -242,12 +242,27 @@ export class Turns {
         .map(({ row, use }) => ({
           ...viewOf(row),
           startedAt: row.startedAt!,
+          expectedEnd: expectedEnd({ startedAt: row.startedAt!, expected: expected(row) }, this.#world.now()),
           processors: use?.processors ?? null,
           memoryGiB: use?.memoryGiB ?? null,
         }))
         .sort((a, b) => a.startedAt - b.startedAt || a.id - b.id),
       waiting: waiting.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || a.id - b.id),
     };
+  }
+
+  /** Any run that there ever was, or null. */
+  one(id: RunId): OneRun | null {
+    const row = this.#runs.get(id)?.row ?? this.#world.store.get(id);
+    if (!row) return null;
+    const runner = { pid: row.pid, started: row.processStarted };
+    const { waiting, running } = this.view();
+    const waits = waiting.find((run) => run.id === id);
+    if (waits) return { state: "waiting", ...waits, runner };
+    const runs = running.find((run) => run.id === id);
+    if (runs) return { state: "running", ...runs, runner };
+    const { startedAt, endedAt, exitCode } = row;
+    return { state: row.state as EndState, ...viewOf(row), startedAt, endedAt: endedAt!, exitCode, runner };
   }
 
   #keep(row: RunRow): Current {
@@ -291,4 +306,5 @@ const viewOf = (row: RunRow) => ({
   kind: row.kind,
   askedAt: row.askedAt,
   expected: expected(row),
+  hold: row.hold === 1,
 });

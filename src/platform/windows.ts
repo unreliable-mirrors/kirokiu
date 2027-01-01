@@ -25,5 +25,12 @@ const open = () =>
     },
   }).symbols;
 
+const openNt = () =>
+  dlopen("ntdll.dll", {
+    NtQueryInformationProcess: { args: ["i64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
+  }).symbols;
+let openedNt: ReturnType<typeof openNt> | undefined;
+export const ntdll = () => (openedNt ??= openNt());
+
 let opened: ReturnType<typeof open> | undefined;
 export const kernel32 = () => (opened ??= open());

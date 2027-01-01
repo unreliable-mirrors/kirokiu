@@ -2,6 +2,7 @@
 // browser has.
 
 import type { Reason } from "./scheduler/types.ts";
+import type { EndedView, EndState } from "./service/protocol.ts";
 
 /** Goes on after "it waits: " or after a comma. */
 export function reasonInWords(reason: Reason): string {
@@ -31,6 +32,24 @@ export function reasonInWords(reason: Reason): string {
 export function startInWords(expectedStart: number | null, now: number): string {
   if (expectedStart === null) return "not known yet";
   return `about ${clock(expectedStart)}, in ${duration(expectedStart - now)}`;
+}
+
+/** How a run ended. A full stop can follow. */
+export function endInWords(run: Pick<EndedView, "id" | "startedAt" | "endedAt" | "exitCode"> & { state: EndState }): string {
+  const { id, state, startedAt, endedAt, exitCode } = run;
+  const after = startedAt === null ? "" : ` after ${duration(endedAt - startedAt)}`;
+  switch (state) {
+    case "passed":
+      return `run ${id} passed${after}`;
+    case "failed":
+      return `run ${id} failed${after}${exitCode === null ? "" : `, with exit code ${exitCode}`}`;
+    case "stopped":
+      return startedAt === null ? `run ${id} gave up waiting, and never started` : `run ${id} was stopped${after}`;
+    case "lost":
+      return startedAt === null
+        ? `run ${id} was ended by force while it waited, and never started`
+        : `run ${id} was ended by force${after}, and nobody knows its result`;
+  }
 }
 
 /** `14:05`, by the clock of this computer. */

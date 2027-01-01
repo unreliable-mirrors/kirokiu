@@ -41,7 +41,7 @@ test("bad usage fails, says what is wrong and points to the command's help", () 
 });
 
 test("a command that isn't built yet says so, and fails", () => {
-  const { exitCode, stdout, stderr } = kirokiu("queue", "--json");
+  const { exitCode, stdout, stderr } = kirokiu("open");
   expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
-  expect(stderr).toContain("kirokiu queue doesn't exist yet");
+  expect(stderr).toContain("kirokiu open doesn't exist yet");
 });

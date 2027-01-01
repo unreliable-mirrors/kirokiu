@@ -7,9 +7,10 @@ import { exitCodes, KirokiuError } from "../errors.ts";
 import { kirokiuHome } from "../home.ts";
 import { startDetached } from "../platform/detached.ts";
 import { lives } from "../platform/process.ts";
+import type { RunId } from "../scheduler/types.ts";
 import * as files from "./files.ts";
 import type { ServiceInfo } from "./files.ts";
-import { paths, type QueueView, type ServiceStatus, type Welcome } from "./protocol.ts";
+import { paths, type OneRun, type QueueView, type RunAnswer, type ServiceStatus, type Welcome } from "./protocol.ts";
 import { ownHello } from "./version.ts";
 
 export interface ClientOptions {
@@ -137,6 +138,11 @@ export class Service {
 
   async queue(): Promise<QueueView> {
     return (await this.#ask("GET", paths.queue)) as QueueView;
+  }
+
+  /** Null if there never was such a run. */
+  async run(id: RunId): Promise<OneRun | null> {
+    return ((await this.#ask("GET", `${paths.run}?id=${id}`)) as RunAnswer).run;
   }
 
   /** Asks it to end. It is gone a moment later. */

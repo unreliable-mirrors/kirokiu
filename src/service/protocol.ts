@@ -22,6 +22,8 @@ export const paths = {
   hello: "/hello",
   /** GET: `QueueView`. */
   queue: "/queue",
+  /** GET, with `?id=<id>`: `RunAnswer`. */
+  run: "/run",
   /** POST: the service ends. Runs go on. */
   stop: "/stop",
   /** The WebSocket of a runner. */
@@ -147,10 +149,14 @@ interface RunView {
   kind: Kind;
   askedAt: number;
   expected: Cost;
+  /** It is a `hold`: it has no output here, and nobody but its caller can end its work. */
+  hold: boolean;
 }
 
 export interface RunningView extends RunView {
   startedAt: number;
+  /** As the scheduler reckons: one that is late is expected to need more. */
+  expectedEnd: number;
   /** In use now. Null until it is measured. */
   processors: number | null;
   memoryGiB: number | null;
@@ -170,6 +176,32 @@ export interface QueueView {
   running: RunningView[];
   /** The next one first. */
   waiting: WaitingView[];
+}
+
+/** `lost`: its runner was gone without a word. */
+export type EndState = "passed" | "failed" | "stopped" | "lost";
+
+export interface EndedView extends RunView {
+  /** Null if it never had its turn. */
+  startedAt: number | null;
+  endedAt: number;
+  /** As the runner told it. Null if it told none, as for one that is lost. */
+  exitCode: number | null;
+}
+
+/** One run, whatever became of it. */
+export type OneRun = (
+  | ({ state: "waiting" } & WaitingView)
+  | ({ state: "running" } & RunningView)
+  | ({ state: EndState } & EndedView)
+) & {
+  /** Once it is gone, nothing is added to the log any more. */
+  runner: ProcessId;
+};
+
+export interface RunAnswer {
+  /** Null if there never was such a run. */
+  run: OneRun | null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

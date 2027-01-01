@@ -3,17 +3,17 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { lives, thisProcess } from "../../src/platform/process.ts";
+import { lives, startOf, thisProcess } from "../../src/platform/process.ts";
 import { childrenFolder } from "./children.ts";
 
 const [what, ...words] = process.argv.slice(2);
 
-function register(name: string): void {
+function register(name: string, who = thisProcess()): void {
   // The home comes as an argument where the environment is empty.
   const folder = childrenFolder(process.env.KIROKIU_HOME ?? words[1]!);
   mkdirSync(folder, { recursive: true });
   const path = join(folder, name);
-  writeFileSync(`${path}.draft`, JSON.stringify(thisProcess()));
+  writeFileSync(`${path}.draft`, JSON.stringify(who));
   renameSync(`${path}.draft`, path);
 }
 
@@ -83,6 +83,38 @@ switch (what) {
       writeAll(1, piece);
       writeFileSync(join(process.env.KIROKIU_HOME!, "written"), String(i));
     }
+    break;
+  }
+
+  // `lines <n>`: so many, then silence until `go` is there, then one more without an end.
+  case "lines": {
+    for (let i = 1; i <= Number(words[0]); i++) writeAll(1, Buffer.from(`line ${i}\n`));
+    register("lines");
+    setTimeout(() => process.exit(1), 40_000).unref();
+    while (!existsSync(join(process.env.KIROKIU_HOME!, "go"))) await Bun.sleep(50);
+    writeAll(1, Buffer.from("the end"));
+    process.exit(9);
+  }
+
+  // `outer <command...>`: starts it with its own input, and stays.
+  case "outer": {
+    const { pid } = Bun.spawn(words, { stdio: ["inherit", "inherit", "inherit"] });
+    register("inner", { pid, started: startOf(pid)! });
+    await stay();
+    break;
+  }
+
+  // `caller <how> <command...>`: calls kirokiu as a script does, starts something else, and stays. `pipe`: its input is
+  // ours alone. `pass`: it is the one of this process, so somebody else has the other end. With `-detached` what it
+  // calls outlives it on Windows too, where Bun's children otherwise end with it.
+  case "caller": {
+    const [how, ...command] = words;
+    const input = how!.startsWith("pass") ? "inherit" : "pipe";
+    const called = Bun.spawn(command, { stdio: [input, "inherit", "inherit"], detached: how!.endsWith("-detached") });
+    start("work", { stdio: ["ignore", "ignore", "ignore"], detached: true });
+    register("caller");
+    await called.exited;
+    await stay();
     break;
   }
 

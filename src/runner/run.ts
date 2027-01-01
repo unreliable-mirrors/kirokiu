@@ -28,7 +28,7 @@ export interface Order {
 }
 
 /** When somebody stops it, this much may still be told to the service or printed. Who stops it won't wait for ever. */
-const stoppedMs = 1_000;
+export const stoppedMs = 1_000;
 
 /** Windows shows Ctrl+C like this, if the command hears of it before this process. */
 const endedByCtrlC = 0xc000013a;
@@ -47,7 +47,7 @@ export async function run(order: Order): Promise<number> {
  * Whether nobody has to be asked: it belongs to a run that has its turn, or the whole computer is there for it alone.
  * KIROKIU_RUN is believed as it is. What a run started is ended with it, so its mark doesn't outlive it.
  */
-function isFree({ KIROKIU_RUN, CI }: Record<string, string | undefined>): boolean {
+export function isFree({ KIROKIU_RUN, CI }: Record<string, string | undefined>): boolean {
   return Boolean(KIROKIU_RUN) || !["", "0", "false"].includes((CI ?? "").toLowerCase());
 }
 
@@ -127,10 +127,10 @@ async function untilOver(tree: Tree, command: Promise<number>, stop: Stop): Prom
   return { exitCode, isStopped };
 }
 
-const atMost = (ms: number, what: Promise<unknown>) => Promise.race([what, Bun.sleep(ms)]);
+export const atMost = (ms: number, what: Promise<unknown>) => Promise.race([what, Bun.sleep(ms)]);
 
 /** For the person or agent that waits. Never on the output, which is the command's. */
-function say(line: string): void {
+export function say(line: string): void {
   try {
     writeSync(2, `kirokiu: ${line}\n`);
   } catch {

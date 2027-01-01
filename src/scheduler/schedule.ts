@@ -67,7 +67,7 @@ export function schedule(question: Question, settings: Settings = defaultConfig)
  * A late one is expected to need more. If it were expected to end at any moment, nobody could pass the one that waits
  * for it, and a run of 2 hours that was taken for one of 10 minutes would stop the whole queue.
  */
-function expectedEnd(run: RunningRun, now: number): number {
+export function expectedEnd(run: Pick<RunningRun, "startedAt" | "expected">, now: number): number {
   const end = run.startedAt + run.expected.ms;
   return end >= now ? end : now + (now - run.startedAt) * lateShare;
 }

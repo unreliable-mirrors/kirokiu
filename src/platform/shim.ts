@@ -22,7 +22,8 @@ export function whenShimEnds(then: () => void): void {
   timer.unref();
 }
 
-function nameOf(pid: number): string | null {
+/** The name of its program, in small letters. Null if it can't be read. Only on Windows. */
+export function nameOf(pid: number): string | null {
   const { OpenProcess, QueryFullProcessImageNameW, CloseHandle } = kernel32();
   const queryLimited = 0x1000;
   const handle = OpenProcess(queryLimited, 0, pid);

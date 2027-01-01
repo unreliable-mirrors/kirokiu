@@ -165,6 +165,10 @@ export class Store {
     return this.#database.query("SELECT * FROM runs WHERE key = ?").get(key) as RunRow | null;
   }
 
+  get(id: RunId): RunRow | null {
+    return this.#database.query("SELECT * FROM runs WHERE id = ?").get(id) as RunRow | null;
+  }
+
   add(run: NewRun): RunRow {
     const taken = run.id !== null && this.#database.query("SELECT 1 FROM runs WHERE id = ?").get(run.id) !== null;
     const { request, expected } = run;

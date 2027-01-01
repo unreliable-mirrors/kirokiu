@@ -307,6 +307,37 @@ test("what a lost run left behind is ended before its turn is freed, but never f
   expect(new Set(desk.cleaned)).toEqual(new Set([1]));
 });
 
+test("any run can be asked for, whatever became of it", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const [a, b, c] = [1, 2, 3].map((pid) => makeRunner(desk, `run ${pid}`, pid, { hold: pid === 2 })) as [Runs, Runs, Runs];
+  for (const runner of [a, b, c]) runner.connect();
+  const runner = (pid: number) => ({ pid, started: "then" });
+  expect(desk.turns.one(1)).toMatchObject({ state: "running", id: 1, hold: false, startedAt: desk.time, runner: runner(1) });
+  expect(desk.turns.one(3)).toMatchObject({ state: "waiting", place: 1, reasons: [{ type: "processors" }] });
+  desk.time += 5_000;
+  a.end("failed", 300);
+  desk.gone.add(2);
+  b.disconnect();
+  // Also by the next service.
+  desk.restart();
+  expect(desk.turns.one(1)).toMatchObject({ state: "failed", exitCode: 300, endedAt: desk.time, runner: runner(1) });
+  expect(desk.turns.one(2)).toMatchObject({ state: "lost", exitCode: null, hold: true });
+  expect(desk.turns.one(4)).toBeNull();
+});
+
+test("a run is expected to end as the scheduler reckons it", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  makeRunner(desk, "a", 1).connect();
+  const beganAt = desk.time;
+  const expectedMs = 10 * 60_000;
+  const [run] = desk.turns.view().running;
+  expect(run!.expectedEnd).toBe(beganAt + expectedMs);
+  desk.time += 2 * expectedMs;
+  expect(desk.turns.view().running[0]!.expectedEnd).toBe(desk.time + expectedMs / 2);
+});
+
 test("what a run uses is kept with it, with the highest memory", () => {
   const desk = makeDesk();
   desk.turns.begin();

@@ -4,7 +4,7 @@ One queue for all the heavy work that coding agents start on a computer.
 
 Several agents in several projects each run their test suites, and together they use up the processor and the memory: tests pass their time limits, and agents get stuck. With kirokiu every heavy command asks for a turn. Kirokiu learns what each one costs, runs as many at once as really fit, and shows it all on a local dashboard.
 
-**Status: `kirokiu run` works, and little else does.** It waits for its turn, runs the command and keeps its output. But it has learned nothing yet: every run counts as 4 processors, 6 GiB and 10 minutes. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. The other commands say that they don't exist yet, and fail, so the queue can't be looked at yet, and there is no dashboard. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
+**Status: the queue works, and it has learned nothing yet.** `kirokiu run` and `hold` wait for their turn, and `queue`, `tail` and `wait` look at what goes on. But every run counts as 4 processors, 6 GiB and 10 minutes, so the expected times are rough. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. The other commands say that they don't exist yet, and fail, and there is no dashboard. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
 
 ```sh
 bun install -g github:unreliable-mirrors/kirokiu    # needs Bun 1.5 or newer
@@ -12,15 +12,12 @@ bun install -g github:unreliable-mirrors/kirokiu    # needs Bun 1.5 or newer
 
 ```sh
 kirokiu run test -- bun run test     # waits for its turn, then runs
-```
-
-What it will do besides:
-
-```sh
 kirokiu queue                        # who runs, who waits, and why
-kirokiu tail 42                      # follow any run
-kirokiu open                         # the dashboard
+kirokiu tail 42                      # follows the output of any run
+kirokiu wait 42                      # ends when it does, with its exit code
 ```
+
+What it will do besides: `kirokiu open` for the dashboard.
 
 - **For Windows, macOS and Linux,** on [Bun](https://bun.sh).
 - **Everything stays on your computer.** No account, no telemetry.
@@ -35,6 +32,117 @@ kirokiu open                         # the dashboard
 - **It ends with the command's exit code.** Kirokiu's own are 64 (wrong usage), 69 (no service can be started, and nothing was run), 71 (the system refused what is needed to end a command safely), 126 (the command can't be started) and 127 (there is no such command). One that was stopped ends with 128 and the number of the signal, such as 130 for Ctrl+C.
 - **Stopping it ends everything that the command started,** and so does the end of the command. Nothing stays behind in the background.
 - **Inside another run** (`KIROKIU_RUN` is set) **and on CI** (`CI` is set, and isn't `false` or `0`) it runs the command at once, without the service and without a log of its own.
+
+## Looking at the queue
+`kirokiu queue [--json]` has one line for each run: first those that run, and then those that wait, the next one first. **If the service can't be asked it says so and ends with 69,** and its output is empty: no answer never looks like an empty queue. If no service runs it starts one, as runs go on without it, and only the service can tell which ones still live.
+
+`--json` gives the same to programs. Something may be added to it, but nothing is renamed or left out, and nothing changes its meaning:
+
+```json
+{
+  "now": 1767261900000,
+  "beginning": false,
+  "running": [
+    {
+      "id": 41, "name": "test", "project": "a-game", "folder": "/home/me/a-game", "branch": "main",
+      "command": ["bun", "run", "test"], "requester": "me", "kind": "ordinary", "hold": false,
+      "askedAt": 1767261600000,
+      "expected": { "processors": 4, "memoryGiB": 6, "ms": 600000 },
+      "startedAt": 1767261660000, "expectedEnd": 1767262260000,
+      "processors": null, "memoryGiB": null
+    }
+  ],
+  "waiting": [
+    {
+      "id": 42, "name": "benchmark", "project": "a-game", "folder": "/home/me/a-game", "branch": null,
+      "command": [], "requester": null, "kind": "alone", "hold": true,
+      "askedAt": 1767261840000,
+      "expected": { "processors": 4, "memoryGiB": 6, "ms": 600000 },
+      "place": 1,
+      "reasons": [{ "type": "wants-alone", "text": "it wants the computer for itself, and another run goes on" }],
+      "expectedStart": 1767262260000
+    }
+  ]
+}
+```
+
+- **Times** are milliseconds since 1970, and `ms` is a duration.
+- **`beginning`:** the service has just started. Nobody new goes for a few seconds.
+- **`kind`** is `ordinary`, `long` or `alone`. A `hold` has no `command`, as kirokiu doesn't know what its caller does.
+- **`processors` and `memoryGiB` of a run** are what it uses now, and null until that is measured. In `expected` they are what is kept for it.
+- **`place`** is null while a run finds its way back after a restart of the service, and `expectedStart` while it isn't known.
+- **`reasons`:** `type` is one of `paused`, `beginning`, `low-memory`, `alone-runs`, `wants-alone`, `processors`, `memory`, `long-room` and `reserved`. More may come. `text` is for people, and may change.
+
+`kirokiu tail [--all] <id>` prints the last 50 lines of a run, or everything, and then what comes until it ends. It works for one that ended, and for one that still waits it says so and goes on once it starts. The last line on the error output says how the run ended. It ends with 0 if it has shown the output to its end, **whatever the result**, with 1 if there is none to show (it was deleted, or the run is a `hold`), with 66 if there is no such run, and with 69 if the service can't be asked.
+
+`kirokiu wait <id>` ends when the run does, or at once if it has ended, **with its exit code.** One that was stopped has 128 and the number of the signal. Its own are 66 (no such run), 69 (the service can't be asked) and 75 (the run ended without an exit code: it gave up waiting, or it was ended by force). With these it also says so on the error output, as a command may end with the same numbers.
+
+A restart of the service disturbs neither of them.
+
+## A turn for a script
+`kirokiu hold [--long | --alone] [--pid PID] <name>` is for a script that does its work itself. It prints `granted <id>` once it has the turn, and nothing else. What it says while it waits is on the error output.
+
+- **It keeps the turn until its input closes,** or until the script ends in any way. After a closed input it ends with 0, and the run counts as passed: kirokiu doesn't know more.
+- **Closing its input while it waits gives the place back.** It ends with 1 then, and never prints `granted`. Its input has to be a pipe that stays open: with `/dev/null` it gives up at once.
+- **The script gives `KIROKIU_RUN=<id>` to what it starts,** so that a `kirokiu run` in there doesn't wait for its own turn.
+- **Inside another turn it grants at once,** with the id of that turn. On CI it does so too, with 0, which counts as being inside a turn. So the script does the same everywhere.
+- **If it ends by itself,** such as with 69 because no service can be started, the script has no turn.
+- **It measures the program that called it,** with all that it starts, and never stops it. Start it directly: a shell that only calls `kirokiu` is passed over on Windows, and on macOS and Linux it mostly makes way by itself. Anything else in between, such as `npm run` or `bunx`, is taken for the caller. Then name the right one with `--pid`.
+
+In this example several branches wait to be tested. The first that gets its turn tests all of them together, and the others let go. If there is room for two at once, they share the branches between them, and none is tested twice:
+
+```ts
+// bun gather.ts <branch>
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+
+const files = () => readdirSync("gather");
+const mine = encodeURIComponent(process.argv[2]!);
+mkdirSync("gather", { recursive: true });
+for (const file of files()) if (file.startsWith(`${mine}.`)) rmSync(`gather/${file}`);
+writeFileSync(`gather/${mine}.waiting`, "");
+
+/** The run that took this branch along. */
+const leader = () => files().find((file) => file.startsWith(`${mine}.run-`))?.split(".run-")[1];
+
+const hold = Bun.spawn(["kirokiu", "hold", "gathered tests"], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+let id: string | undefined;
+const answer = hold.stdout.getReader().read().then(async ({ value }) => {
+  id = new TextDecoder().decode(value).match(/^granted (\d+)\n/)?.[1];
+  // No turn and no leader, so nothing may run. It has said why.
+  if (!id && !leader()) process.exit(await hold.exited);
+});
+
+while (!id && !leader()) await Promise.race([answer, Bun.sleep(500)]);
+
+/** Only one can rename a file, so each branch is tested once. */
+const take = (branch: string) => {
+  try {
+    renameSync(`gather/${branch}.waiting`, `gather/${branch}.run-${id}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+if (!id || !take(mine)) {
+  hold.stdin.end(); // Gives the place back.
+  // Until the leader lets go, or is killed.
+  await Bun.spawn(["kirokiu", "wait", leader()!], { stderr: "inherit" }).exited;
+  process.exit(existsSync(`gather/${mine}.passed`) ? 0 : 1);
+}
+
+const others = files().filter((file) => file.endsWith(".waiting")).map((file) => file.slice(0, -".waiting".length));
+const branches = [mine, ...others.filter(take)];
+const tests = Bun.spawn(["bun", "run", "test:together", ...branches.map(decodeURIComponent)], {
+  env: { ...process.env, KIROKIU_RUN: id },
+  stdio: ["ignore", "inherit", "inherit"],
+});
+const exitCode = await tests.exited;
+if (exitCode === 0) for (const branch of branches) writeFileSync(`gather/${branch}.passed`, "");
+hold.stdin.end(); // Frees the turn.
+await hold.exited;
+process.exit(exitCode);
+```
 
 ## Settings
 Everything that kirokiu keeps is in `~/.kirokiu/`, or in the folder that `KIROKIU_HOME` names. Settings go in `config.json` there. All are optional, and these are the defaults:

@@ -1,0 +1,113 @@
+// The life of a `hold`: it waits for a turn, says so, and keeps it for the program that called it. All that it knows
+// of that program is its input, which closes when the program closes it or ends, and whether the program still lives.
+
+import { writeSync } from "node:fs";
+import { exitCodes, UsageError } from "../errors.ts";
+import { kirokiuHome } from "../home.ts";
+import { findCaller, identify } from "../platform/caller.ts";
+import { lives, type ProcessId } from "../platform/process.ts";
+import { whenShimEnds } from "../platform/shim.ts";
+import type { Kind } from "../scheduler/types.ts";
+import { Turn } from "../service/turn.ts";
+import { measureCaller } from "./measure-caller.ts";
+import { projectOf } from "./project.ts";
+import { requesterOf } from "./requester.ts";
+import { atMost, isFree, say, stoppedMs } from "./run.ts";
+import { Stop } from "./stop.ts";
+import { makeWaitingLines } from "./waiting.ts";
+
+export interface HoldOrder {
+  name: string;
+  kind: Kind;
+  /** The program that does the work, if it isn't the caller. */
+  pid?: number | undefined;
+}
+
+/** What is printed on CI, where nobody gives out numbers. No run ever has it, and KIROKIU_RUN=0 counts as set. */
+const noNumber = "0";
+
+const lookEveryMs = 500;
+
+/** Returns the exit code. */
+export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
+  const stop = new Stop();
+  const worker = pid === undefined ? findCaller() : identify(pid);
+  if (pid !== undefined && !worker) throw new UsageError(`There is no process ${pid}`);
+  const over = Promise.race([
+    stop.asked.then(() => "stopped" as const),
+    inputEnd().then(() => "let go" as const),
+    endOf(worker).then(() => "stopped" as const),
+  ]);
+
+  if (isFree(process.env)) {
+    // The number of the turn that this is a part of, so that what the caller starts is a part of it too.
+    if (!grant(process.env.KIROKIU_RUN || noNumber)) return exitCodes.failed;
+    return (await over) === "let go" ? 0 : (stop.exitCode ?? exitCodes.failed);
+  }
+
+  const home = kirokiuHome();
+  const turn = new Turn(
+    {
+      ...projectOf(process.cwd()),
+      name,
+      // What the caller does isn't known.
+      command: [],
+      folder: process.cwd(),
+      requester: requesterOf(undefined),
+      kind,
+      work: null,
+      hold: true,
+    },
+    { home, onWaiting: makeWaitingLines(say) },
+  );
+
+  // If both are there, nobody is left who could use the turn.
+  const early = await Promise.race([over, turn.granted.then(() => null)]);
+  const id = early === null ? await turn.granted : null;
+  if (id === null || !grant(String(id))) {
+    await atMost(stoppedMs, turn.end({ result: "stopped", exitCode: null }));
+    if (early === "let go") say("its input closed before it had a turn, so it gave up its place");
+    return stop.exitCode ?? exitCodes.failed;
+  }
+
+  const stopMeasuring = worker ? measureCaller(worker.pid, (use) => turn.report(use)) : () => {};
+  const how = await over;
+  stopMeasuring();
+  // Whether the work went well is between the caller and whoever called it.
+  if (how === "let go") {
+    await turn.end({ result: "passed", exitCode: null });
+    return 0;
+  }
+  await atMost(stoppedMs, turn.end({ result: "stopped", exitCode: stop.exitCode }));
+  return stop.exitCode ?? exitCodes.failed;
+}
+
+/** The only thing that is ever printed there. False if nobody can hear it. */
+function grant(id: string): boolean {
+  try {
+    writeSync(1, `granted ${id}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What comes is thrown away. An input that can't be read is a closed one. */
+async function inputEnd(): Promise<void> {
+  try {
+    for await (const _ of Bun.stdin.stream());
+  } catch {}
+}
+
+/** Its input may stay open without it: whoever started the caller may have the other end. */
+function endOf(worker: ProcessId | null): Promise<void> {
+  return new Promise((resolve) => {
+    whenShimEnds(resolve);
+    if (!worker) return;
+    const timer = setInterval(() => {
+      if (lives(worker)) return;
+      clearInterval(timer);
+      resolve();
+    }, lookEveryMs);
+  });
+}
