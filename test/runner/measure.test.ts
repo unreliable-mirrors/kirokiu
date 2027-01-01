@@ -149,6 +149,15 @@ test("after a look that took long the next one comes later, so that looking stay
   expect(pauseAfter(slow, 0.5)).toBe(2_000);
 });
 
+test("a run of 0.3 s is looked at before it is over", async () => {
+  let looks = 0;
+  const stop = watch(() => ({ processorSeconds: 0, memoryGiB: 1, peakMemoryGiB: ++looks }), () => {});
+  // A timer too, so the order is the same however late they come.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(looks).toBeGreaterThan(0);
+  stop();
+});
+
 test("a look that fails is left out, and the next one counts", async () => {
   const reports: Use[] = [];
   let looks = 0;

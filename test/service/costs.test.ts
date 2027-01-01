@@ -179,8 +179,13 @@ test("a small sort stops counting as an ordinary place after 3 runs, and then se
   for (const each of first) each.kill("SIGKILL");
   await until("the end of all", () => running() + waiting() === 0);
 
-  // Long enough to be seen: the first look is after 0.1 s.
-  for (let i = 0; i < 3; i++) expect((await outcome(run(process.execPath, "-e", "await Bun.sleep(300)"))).exitCode).toBe(0);
+  // Each goes on until its memory is known, as one without doesn't count. On a busy computer the first look may come late.
+  for (let i = 0; i < 3; i++) {
+    const small = run(process.execPath, "-e", "await Bun.stdin.text()");
+    await until("its memory", () => (world.rows()[first.length + i]?.peakMemoryGiB ?? 0) > 0);
+    small.stdin.end();
+    expect((await outcome(small)).exitCode).toBe(0);
+  }
   for (let i = 0; i < 4; i++) stay();
   await until("four at once", () => running() === 4);
   expect(world.rows().at(-1)!.expectedProcessors).toBeLessThan(2);
