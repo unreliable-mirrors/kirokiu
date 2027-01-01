@@ -188,6 +188,20 @@ describe.concurrent("kirokiu hold", () => {
     expect(existsSync(join(world.home, "service.log"))).toBe(false);
   }, 60_000);
 
+  test("its caller ends, and its input closes a moment later: it has let go, whichever of the two is seen first", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const worker = world.spawn(child("stay", "worker"));
+    const hold = world.spawn([...kirokiu, "hold", "x", "--pid", String(worker.pid)]);
+    await isRunning(world, 1);
+    worker.kill("SIGKILL");
+    // It looks every 500 ms whether the caller lives.
+    await Bun.sleep(600);
+    hold.stdin.end();
+    expect(await hold.exited).toBe(0);
+    expect(states(world)).toEqual(["passed"]);
+  }, 60_000);
+
   test("with --pid the turn ends with that program, and one that isn't there gets none", async () => {
     await using world = await World.open();
     await world.readyService();

@@ -29,15 +29,18 @@ const noNumber = "0";
 const lookEveryMs = 500;
 /** How long a signal may take that reached the caller too. */
 const signalMs = 1_000;
+/** The same for an input that closes because the caller has ended. */
+const inputMs = 2_000;
 
 /** Returns the exit code. */
 export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
   const stop = new Stop();
   const worker = pid === undefined ? findCaller() : identify(pid);
   if (pid !== undefined && !worker) throw new UsageError(`There is no process ${pid}`);
-  const over = untilOver(worker, stop);
+  let hasTurn = isFree(process.env);
+  const over = untilOver(worker, stop, () => hasTurn);
 
-  if (isFree(process.env)) {
+  if (hasTurn) {
     // The number of the turn that this is a part of, so that what the caller starts is a part of it too.
     if (!grant(process.env.KIROKIU_RUN || noNumber)) return exitCodes.failed;
     return (await over) === "let go" ? 0 : (stop.exitCode ?? exitCodes.failed);
@@ -68,6 +71,7 @@ export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
     return stop.exitCode ?? exitCodes.failed;
   }
 
+  hasTurn = true;
   const stopMeasuring = worker ? measureCaller(worker.pid, (use) => turn.report(use)) : () => {};
   const how = await over;
   stopMeasuring();
@@ -80,12 +84,13 @@ export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
   return stop.exitCode ?? exitCodes.failed;
 }
 
-async function untilOver(worker: ProcessId | null, stop: Stop): Promise<"let go" | "stopped"> {
-  const first = await Promise.race([
-    stop.asked.then(() => "stopped" as const),
-    inputEnd().then(() => "let go" as const),
-    endOf(worker).then(() => "stopped" as const),
-  ]);
+async function untilOver(worker: ProcessId | null, stop: Stop, hasTurn: () => boolean): Promise<"let go" | "stopped"> {
+  const stopped = Promise.race([stop.asked, shimEnd()]).then(() => "stopped" as const);
+  const letGo = inputEnd().then(() => "let go" as const);
+  let first = await Promise.race([stopped, letGo, endOf(worker).then(() => "caller ended" as const)]);
+  // Mostly its input closes with it. Which of the two is seen first is chance, and must not decide how the run counts.
+  // One that still waits has no use for its place any more.
+  if (first === "caller ended") first = hasTurn() ? await Promise.race([stopped, letGo, Bun.sleep(inputMs).then(() => "stopped" as const)]) : "stopped";
   if (first === "stopped") return first;
   // Ctrl+C reaches the caller too, and its end closes the input. That may be here before the signal is.
   await atMost(50, stop.asked);
@@ -110,10 +115,11 @@ async function inputEnd(): Promise<void> {
   } catch {}
 }
 
+const shimEnd = () => new Promise<void>((resolve) => whenShimEnds(resolve));
+
 /** Its input may stay open without it: whoever started the caller may have the other end. */
 function endOf(worker: ProcessId | null): Promise<void> {
   return new Promise((resolve) => {
-    whenShimEnds(resolve);
     if (!worker) return;
     const timer = setInterval(() => {
       if (lives(worker)) return;
