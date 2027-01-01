@@ -61,8 +61,11 @@ export interface Totals {
   failed: number;
   /** Stopped, or ended by force. */
   cutShort: number;
+  /** Without those during which the computer slept, as nobody knows how long they took. */
   ranMs: number;
   waitedMs: number;
+  /** How many those are. */
+  slept: number;
   /** Those that ended while they waited, and how long that was. They are in no other number. */
   gaveUp: number;
   gaveUpMs: number;
@@ -145,6 +148,8 @@ export interface PastOne {
   exitCode: number | null;
   processors: number | null;
   memoryGiB: number | null;
+  /** The computer slept meanwhile, so it took less than `ms`. */
+  slept: boolean;
   hasLog: boolean;
 }
 

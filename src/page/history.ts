@@ -240,15 +240,16 @@ function showNotice(): void {
 const inSpan = (days: number | null) => (days === null ? "so far" : days === 1 ? "today" : `in the last ${days} days`);
 
 function showStatement({ totals, projects, ...rest }: HistoryAnswer): void {
-  const { runs, failed, ranMs, waitedMs, gaveUp, gaveUpMs } = totals;
+  const { runs, failed, ranMs, waitedMs, slept, gaveUp, gaveUpMs } = totals;
   const isFiltered = place.project !== null || place.requester !== null;
   const gaveUpText = gaveUp === 0 ? "" : ` ${many("more run", gaveUp).replace("more runs", "more")} gave up waiting, after ${inAll(gaveUpMs)} in all.`;
   const ended = `${many("run", runs)} ended ${inSpan(place.days)}, ${failed === 0 ? "and none failed" : `${count(failed)} of them failed`}.`;
   let statement = `${inAll(ranMs)} running, ${inAll(waitedMs)} waiting`;
-  let next = ended + gaveUpText;
+  const sleptText = slept === 0 ? "" : ` The computer slept during ${count(slept)} of them, so how long ${slept === 1 ? "that one" : "those"} took isn't known and is left out.`;
+  let next = ended + sleptText + gaveUpText;
   if (rest.type === "sort") {
     statement = oneLine(rest.name);
-    next = `Of ${oneLine(rest.project)}. ${ended} They ran for ${inAll(ranMs)} and waited for ${inAll(waitedMs)} in all.${gaveUpText}`;
+    next = `Of ${oneLine(rest.project)}. ${ended} They ran for ${inAll(ranMs)} and waited for ${inAll(waitedMs)} in all.${sleptText}${gaveUpText}`;
     if (runs === 0) next = `Of ${oneLine(rest.project)}. None ended ${inSpan(place.days)}.${gaveUpText}`;
   } else if (runs === 0) {
     statement = projects.length === 0 ? "No history yet" : "Nothing ended";
@@ -257,8 +258,9 @@ function showStatement({ totals, projects, ...rest }: HistoryAnswer): void {
     const first = rest.sorts[0]!;
     if (rest.sorts.length > 1) next += ` Most of the time went to ${oneLine(first.name)} of ${oneLine(first.project)}: ${inAll(first.ranMs)}.`;
   }
-  // A number stays on the line of its unit.
-  setText(find("statement"), rest.type === "all" ? statement.replace(/(\d) /g, "$1\u00a0") : statement);
+  // A number stays on the line of what it is.
+  const together = (part: string) => (part.length < 18 ? part.replaceAll(" ", "\u00a0") : part);
+  setText(find("statement"), rest.type === "all" ? statement.split(", ").map(together).join(", ") : statement);
   find("statement").classList.toggle("of-sort", rest.type === "sort");
   setText(find("next"), next);
 }

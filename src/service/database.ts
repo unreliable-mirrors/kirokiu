@@ -61,6 +61,7 @@ const migrations = [
     waiting INTEGER NOT NULL
   );
   `,
+  "ALTER TABLE runs ADD COLUMN slept INTEGER NOT NULL DEFAULT 0",
 ];
 
 export type RunState = "waiting" | "running" | "passed" | "failed" | "stopped" | "lost";
@@ -98,6 +99,8 @@ export interface RunRow {
   expectedProcessors: number;
   expectedMemoryGiB: number;
   expectedMs: number;
+  /** 1 if the computer slept while it ran. */
+  slept: number;
 }
 
 export interface NewRun {
@@ -147,10 +150,14 @@ const telling = {
   waiting: "TRUE",
 };
 
+/** These say something about how long a run took, which nobody knows if the computer slept meanwhile. */
+const byTime: readonly (keyof typeof telling)[] = ["processors", "allOfPassed", "time", "timeOfHold", "timeOfWork"];
+const conditionOf = (which: Telling, knowsSleep = true) => `${telling[which]} ${knowsSleep && byTime.includes(which) ? "AND NOT slept" : ""}`;
+
 export type Telling = keyof typeof telling;
 const tellings = Object.keys(telling) as Telling[];
 /** All of them for one run as one number, a bit for each. */
-const allTellings = tellings.map((which, i) => `(ifnull(${telling[which]}, 0) << ${i})`).join(" | ");
+const allTellings = tellings.map((which, i) => `(ifnull(${conditionOf(which)}, 0) << ${i})`).join(" | ");
 
 /** Whether a run is one of those that `lastOf` would give. */
 export const tells = ({ telling }: Pick<PastRun, "telling">, which: Telling): boolean => (telling & (1 << tellings.indexOf(which))) !== 0;
@@ -173,7 +180,7 @@ export interface PastRun
   extends Pick<
     RunRow,
     | "id" | "project" | "name" | "state" | "work" | "askedAt" | "startedAt"
-    | "processorSeconds" | "peakMemoryGiB" | "expectedProcessors" | "expectedMemoryGiB" | "expectedMs"
+    | "processorSeconds" | "peakMemoryGiB" | "expectedProcessors" | "expectedMemoryGiB" | "expectedMs" | "slept"
   > {
   endedAt: number;
   /** 1 if it is a `hold` that did nothing. */
@@ -199,6 +206,8 @@ const keepMeasuresMs = 30 * day;
 
 export class Store {
   readonly #database: Database;
+  /** A reader may find the schema from before that was written down. */
+  #knowsSleep = true;
 
   /**
    * In a new database the runs are numbered from above `usedIds`. `read` changes nothing, not even an older schema,
@@ -210,7 +219,7 @@ export class Store {
     try {
       this.#database.run("PRAGMA busy_timeout = 2000");
       if (isReader) {
-        this.#version(path);
+        this.#knowsSleep = this.#version(path) >= 2;
         return;
       }
       // Before anything else is written: a newer one stays as it is.
@@ -306,7 +315,7 @@ export class Store {
     return this.#database
       .query(
         `SELECT * FROM runs WHERE project = ? AND name = ? AND startedAt IS NOT NULL AND endedAt IS NOT NULL
-         AND ${telling[which]} ORDER BY id DESC LIMIT ?`,
+         AND ${conditionOf(which, this.#knowsSleep)} ORDER BY id DESC LIMIT ?`,
       )
       .all(project, name, most) as EndedRun[];
   }
@@ -336,7 +345,7 @@ export class Store {
     return this.#database
       .query(
         `SELECT id, ${named("project")} AS project, ${named("name")} AS name, state, work, askedAt, startedAt, endedAt,
-         processorSeconds, peakMemoryGiB, expectedProcessors, expectedMemoryGiB, expectedMs,
+         processorSeconds, peakMemoryGiB, expectedProcessors, expectedMemoryGiB, expectedMs, slept,
          ifnull(NOT ${didSomething}, 0) AS letGo, ${allTellings} AS telling FROM runs
          WHERE id BETWEEN $from AND $to AND endedAt >= ifnull($since, endedAt)
          AND ($project IS NULL OR ${named("project")} = $project) AND ($name IS NULL OR ${named("name")} = $name)

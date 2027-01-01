@@ -82,6 +82,35 @@ test.if(browser !== null)(
     // Even code that got in could make no script of a text, in browsers that know this rule.
     expect(await look(`(() => { if (!window.trustedTypes) return "refused"; try { document.body.innerHTML = "<b>x</b>"; return document.querySelectorAll("b").length; } catch { return "refused"; } })()`)).toBe("refused");
 
+    // The same names in the history, with one that took less time.
+    const quick = desk.run("quick", { project: "a game", requester: "sam" });
+    desk.clock.ahead += 1_000;
+    waits.end();
+    desk.clock.ahead += 1_000;
+    quick.end();
+    await view.navigate(`http://127.0.0.1:${desk.port}/history`);
+    const names = () => look(`[...document.querySelectorAll("#sorts tbody a")].map((each) => each.textContent).join("|")`);
+    await sees("the history", `document.querySelectorAll("#sorts tbody a").length === 3`);
+    await click(`#sorts [data-order="name"]`);
+    expect([await names(), await look("location.search")]).toEqual([[evil("name"), evil("waiting"), "quick"].sort().join("|"), "?order=name&up="]);
+    expect(await text("#project")).toContain(evil("project"));
+    // A sort by its link, a filter, and back.
+    await look(`[...document.querySelectorAll("#sorts tbody a")].find((each) => each.textContent.includes("name")).click()`);
+    await sees("one sort", `document.querySelectorAll("#last tbody tr").length === 1 && !document.getElementById("one").hidden`);
+    expect(await text("#statement")).toBe(evil("name"));
+    expect(await text("#last")).toContain(evil("requester"));
+    await click("#last .name");
+    await sees("its output", `document.querySelector("#output pre").textContent.includes("red")`);
+    expect(await look<boolean>(`document.querySelector("#output .danger").hidden`)).toBe(true);
+    await look(`history.back()`);
+    await sees("all sorts again", `!document.getElementById("all").hidden`);
+    await look(`(() => { const by = document.getElementById("requester"); by.value = "sam"; by.dispatchEvent(new Event("change")); })()`);
+    await sees("those of one", `document.querySelectorAll("#sorts tbody a").length === 1`);
+    expect([await names(), await look("new URLSearchParams(location.search).get('by')")]).toEqual(["quick", "sam"]);
+    expect(await look(`[window.ran ?? null, document.querySelectorAll("main img, main script, dialog img, dialog script").length].join()`)).toBe(",0");
+    await view.navigate(`http://127.0.0.1:${desk.port}/`);
+    await sees("the first page", `document.getElementById("link").dataset.state === "live"`);
+
     // The connection is there, but nothing comes.
     const shows = (state: string) => sees(state, `document.getElementById("link").dataset.state === "${state}"`);
     const { tellAll } = desk.pages;
@@ -96,7 +125,7 @@ test.if(browser !== null)(
     await look(`localStorage.setItem("kirokiu-key", "of another service")`);
     await desk.close();
     await shows("lost");
-    expect(waits.heard.at(-1)!.type).toBe("granted");
+    expect(waits.heard.map(({ type }) => type)).not.toContain("stop");
   },
   60_000,
 );

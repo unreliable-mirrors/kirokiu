@@ -13,12 +13,13 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 const logOf = (id: number) => join(folder, `${id}.log`);
 const KB = 1024;
 
-function open() {
+function open(first: object = { type: "key", key: "right" }) {
   const page = {
     time: 1_000_000,
     heard: [] as ToPage[],
     buffered: 0,
     closed: 0,
+    questions: [] as { days: number | null; isWanted(): boolean; answer(): void }[],
     socket: null as unknown as PageSocket,
     output: () => page.heard.flatMap((each) => (each.type === "output" ? [each] : [])),
   };
@@ -33,7 +34,7 @@ function open() {
     isCurrent: () => true,
     logOf,
     obey: () => null,
-    history: async () => null,
+    history: ({ days }, isWanted) => new Promise((resolve) => page.questions.push({ days, isWanted, answer: () => resolve(null) })),
     guard: (act) => (act(), true),
   };
   page.socket = new PageSocket(live, (key) => key === "right");
@@ -42,7 +43,7 @@ function open() {
     getBufferedAmount: () => page.buffered,
     close: (code) => (page.closed = code),
   });
-  page.socket.hear('{"type":"key","key":"right"}');
+  page.socket.hear(JSON.stringify(first));
   return page;
 }
 
@@ -108,6 +109,26 @@ test("output that comes faster than a page can take is left out, and the page is
   expect(output.reduce((sum, { text }) => sum + text.length, 0)).toBeLessThan(3 * KB * KB);
   expect(output.at(-1)!.text).toEndWith("the last line\n");
   page.socket.closed();
+});
+
+test("a question about the past before the key is not even looked at, and ends the connection", () => {
+  const page = open({ type: "look", question: 1, at: { days: null, project: null, requester: null, sort: null } });
+  expect({ closed: page.closed, heard: page.heard, questions: page.questions }).toEqual({ closed: pageCloseCodes.wrongKey, heard: [], questions: [] });
+  page.socket.closed();
+});
+
+test("a new question about the past takes the place of the one before, and nobody works for a page that is gone", async () => {
+  const page = open();
+  const look = (days: number) => page.socket.hear(JSON.stringify({ type: "look", question: days, at: { days, project: null, requester: null, sort: null } }));
+  look(7);
+  look(30);
+  const wanted = () => page.questions.map(({ isWanted }) => isWanted());
+  expect(wanted()).toEqual([false, true]);
+  for (const { answer } of page.questions) answer();
+  await Bun.sleep(0);
+  expect(page.heard.filter(({ type }) => type === "history")).toEqual([{ type: "history", question: 30, answer: null }]);
+  page.socket.closed();
+  expect(wanted()).toEqual([false, false]);
 });
 
 test("one very long line is shown from its end, and not read as a whole", () => {

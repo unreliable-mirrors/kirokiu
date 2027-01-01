@@ -84,7 +84,8 @@ export function makeUpHistory(store: Store, runs: number, now: number): void {
       const hasDoneAll = state === "passed" || random() < 0.5;
       const work = sort.work ? Math.round(20 + random() * 200) : null;
       const isIdle = sort.hold && random() < 0.3;
-      const ms = isIdle ? 1_500 : Math.max(2 * second, sort.minutes * minute * growth * about(0.35) * (work ? work / 100 : 1) * (hasDoneAll ? 1 : random()));
+      const slept = random() < 0.002;
+      const ms = (slept ? 7 * 60 * minute : 0) + (isIdle ? 1_500 : Math.max(2 * second, sort.minutes * minute * growth * about(0.35) * (work ? work / 100 : 1) * (hasDoneAll ? 1 : random())));
       const processors = sort.processors * about(0.2);
       const memoryGiB = sort.memoryGiB * growth * about(0.15);
       // Busy hours make others wait.
@@ -119,12 +120,13 @@ export function makeUpHistory(store: Store, runs: number, now: number): void {
       const isMeasured = part > 0.02 && !gaveUp;
       store.update(id, {
         state: gaveUp ? "stopped" : state,
+        slept: slept && !gaveUp ? 1 : 0,
         endedAt,
         exitCode: gaveUp || state === "lost" ? null : { passed: 0, failed: 1, stopped: 143 }[state as "passed"],
         processorSeconds: isMeasured ? (isIdle ? 0.1 : (processors * ms) / 1_000) : null,
         peakMemoryGiB: isMeasured ? (isIdle ? 0.1 : memoryGiB) : null,
       });
-      if (state === "passed" && !gaveUp && !isIdle && isMeasured) {
+      if (state === "passed" && !gaveUp && !isIdle && !slept && isMeasured) {
         const mixed = (old: number | undefined, next: number) => (old === undefined ? next : old * 0.8 + next * 0.2);
         last.set(sort, {
           ms: mixed(known?.ms, ms / (work ? work / 100 : 1)),

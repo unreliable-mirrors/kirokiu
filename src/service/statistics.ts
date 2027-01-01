@@ -34,11 +34,14 @@ export function readStatistics(home: string, name?: string): SortStatistics[] {
   if (!existsSync(path)) return [];
   const store = new Store(path, 0, "read");
   try {
-    return store.sorts(name ?? null).map((sort) => statisticsOf(sort, (which) => store.lastOf(sort, which, lastRuns)));
+    return statisticsIn(store, name);
   } finally {
     store.close();
   }
 }
+
+export const statisticsIn = (store: Pick<Store, "sorts" | "lastOf">, name?: string): SortStatistics[] =>
+  store.sorts(name ?? null).map((sort) => statisticsOf(sort, (which) => store.lastOf(sort, which, lastRuns)));
 
 /** Of a run, what its costs are told from. */
 export type Told = Pick<

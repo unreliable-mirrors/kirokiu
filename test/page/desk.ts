@@ -50,6 +50,7 @@ export async function openDesk() {
     clock,
     turns,
     pages,
+    store,
     logged,
     logOf: (id: number) => join(logs, `${id}.log`),
     run(name: string, given: Parameters<typeof request>[0] = {}) {

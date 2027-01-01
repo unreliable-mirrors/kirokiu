@@ -13,6 +13,7 @@ const desk = await openDesk();
 afterAll(() => desk[Symbol.asyncDispose]());
 const { port, clock, turns, pages, logged, run } = desk;
 
+const views = ["/", "/history", "/history?project=a+game"];
 const files = [...readPageFiles().keys()];
 const bearer = { authorization: `Bearer ${token}` };
 const upgrade = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" };
@@ -29,7 +30,7 @@ afterAll(() => visitors.forEach((visitor) => visitor.close()));
 
 test("without the cookie a browser gets no page, no file and no connection, and is told how to come in", async () => {
   for (const cookie of ["", "kirokiu=x", `kirokiu-${port}=`, `kirokiu-${port}=${token}`, `${pass.cookie}0`, `kirokiu-1=${pass.cookie.split("=")[1]}`]) {
-    for (const path of ["/", ...files]) {
+    for (const path of [...views, ...files]) {
       const { status, body } = await ask(port, path, { cookie });
       expect({ path, status }).toEqual({ path, status: 401 });
       expect(body).toContain("kirokiu open");
@@ -88,14 +89,16 @@ test("commands have no way to give a person's orders: the token opens no connect
 test("another website, and another port of this computer, can neither read nor connect, even with the cookie", async () => {
   const { cookie } = pass;
   for (const site of ["cross-site", "same-site"]) {
-    for (const path of ["/", ...files]) {
+    for (const path of [...views, ...files]) {
       const answer = await ask(port, path, { cookie, "sec-fetch-site": site, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "script" });
       expect(answer.status).toBe(403);
     }
-    // In a frame of its own page.
-    expect((await ask(port, "/", { cookie, "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" })).status).toBe(403);
-    // A link that a person follows.
-    expect((await ask(port, "/", { cookie, "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" })).status).toBe(200);
+    for (const view of views) {
+      // In a frame of its own page.
+      expect((await ask(port, view, { cookie, "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" })).status).toBe(403);
+      // A link that a person follows.
+      expect((await ask(port, view, { cookie, "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" })).status).toBe(200);
+    }
     expect((await ask(port, "/live", { ...upgrade, cookie, origin, "sec-fetch-site": site })).status).toBe(403);
   }
   for (const other of ["http://evil.example", "null", `http://127.0.0.1:${port + 1}`, `http://localhost:${port}`]) {
@@ -114,7 +117,7 @@ test("every answer to a browser forbids scripts from elsewhere, frames, and tell
     pass.answer,
     await ask(port, "/", {}),
     await ask(port, `/open?ticket=${used}`),
-    ...(await Promise.all(["/", ...files].map((path) => ask(port, path, { cookie: pass.cookie })))),
+    ...(await Promise.all([...views, ...files].map((path) => ask(port, path, { cookie: pass.cookie })))),
   ];
   for (const { headers } of answers) {
     expect(headers).toMatchObject({
@@ -139,7 +142,7 @@ test("the page loads nothing from the internet, and has no way to read text as H
     expect({ path, elsewhere: elsewhere.filter((link) => !link.startsWith("http://www.w3.org/2000/svg")) }).toEqual({ path, elsewhere: [] });
     expect(body).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|setHTML|createContextualFragment|\beval\b|new Function|srcdoc/);
     for (const [, from] of body.matchAll(/(?:from|import)\s*"([^"]+)"/g)) expect([...served.keys()]).toContain(new URL(from!, `http://x${path}`).pathname);
-    for (const [, from] of body.matchAll(/(?:src|href)="(\/[^"]+)"/g)) expect([...served.keys()]).toContain(from!);
+    for (const [, from] of body.matchAll(/(?:src|href)="(\/[^"]+)"/g)) expect([...served.keys(), ...views]).toContain(from!);
   }
 });
 
@@ -172,6 +175,44 @@ test("a person can move a run to the front, and pause the queue and let it go on
   expect(await visitor.order({ do: "go-on" })).toBeNull();
   expect([a, b].map(({ heard }) => heard.at(-1)!.type)).toEqual(["granted", "granted"]);
   for (const each of [a, b]) each.end();
+});
+
+const everything = { days: null, project: null, requester: null, sort: null };
+
+test("the history comes only over the connection of a page: commands have no way to it, and it is in no file", async () => {
+  const one = run("private");
+  clock.ahead += 1_000;
+  one.end();
+  const visitor = await visit();
+  visitor.say({ type: "look", question: 1, at: everything });
+  const { answer } = await visitor.hears("history");
+  expect(answer).toMatchObject({ type: "all", sorts: expect.arrayContaining([expect.objectContaining({ name: "private", runs: 1 })]) });
+
+  expect((await ask(port, "/history", bearer)).status).toBe(401);
+  for (const view of views) expect((await ask(port, view, { cookie: pass.cookie })).body).not.toContain("private");
+});
+
+test("a history that can't be read is said to be so, and the page and the service go on", async () => {
+  const visitor = await visit();
+  const { past } = desk.store;
+  desk.store.past = () => {
+    throw new Error("the disk is gone");
+  };
+  visitor.say({ type: "look", question: 1, at: everything });
+  expect((await visitor.hears("history")).answer).toBeNull();
+  expect(logged.join("\n")).toContain("the disk is gone");
+  desk.store.past = past;
+  visitor.say({ type: "look", question: 2, at: everything });
+  expect((await visitor.hears("history", ({ question }) => question === 2)).answer).not.toBeNull();
+});
+
+test("a question about the past that makes no sense is none, and closes that connection", async () => {
+  const wrong = [null, {}, { ...everything, days: 0 }, { ...everything, days: 1e9 }, { ...everything, days: "7" }, { ...everything, project: 1 }, { ...everything, sort: { name: "x" } }];
+  for (const at of wrong) {
+    const visitor = await visit();
+    visitor.say({ type: "look", question: 1, at });
+    await until(`the end of the connection after ${JSON.stringify(at)}`, () => visitor.closed);
+  }
 });
 
 test("an order that makes no sense is none, and closes that connection", async () => {

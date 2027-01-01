@@ -95,7 +95,7 @@ export function outputOf({ hold, ms, hasLog }: Pick<PastOne, "hold" | "ms" | "ha
 export function makeLast(runs: readonly PastOne[], open: (run: PastOne) => void): HTMLTableElement {
   const names = ["Run", "Ended", "Result", "Took", "Waited", "Processors", "Peak memory", "Asked by", "Branch", "Commit", "Output"];
   const rows = runs.map((run) => {
-    const { id, state, endedAt, ms, waitedMs, processors, memoryGiB, requester, branch, commit, work } = run;
+    const { id, state, endedAt, ms, slept, waitedMs, processors, memoryGiB, requester, branch, commit, work } = run;
     const button = make("button", { class: "name", onClick: () => open(run), attributes: { "aria-label": `Run ${id}: show its output and command` } }, String(id));
     return make(
       "tr",
@@ -103,7 +103,7 @@ export function makeLast(runs: readonly PastOne[], open: (run: PastOne) => void)
       make("th", { attributes: { scope: "row" } }, button),
       cell(moment(endedAt)),
       make("td", { class: "state", attributes: { "data-state": state } }, resultOf(run)),
-      known(ms, (value) => (work === null ? exactTime(value) : `${exactTime(value)} for ${count(work)}`)),
+      known(ms, (value) => (slept ? `${exactTime(value)}, with sleep` : work === null ? exactTime(value) : `${exactTime(value)} for ${count(work)}`)),
       cell(exactTime(waitedMs)),
       known(processors, amount),
       known(memoryGiB, gib),

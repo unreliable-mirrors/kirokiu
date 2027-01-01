@@ -26,6 +26,7 @@ test("without config.json the defaults count", () => {
     ordinaryPlace: { processors: 4, memoryGiB: 6 },
     keepLogsDays: 14,
     bridge: false,
+    keepAwake: true,
   };
   expect(loadConfig(join(home, "missing"))).toEqual(expected);
 });
@@ -67,6 +68,7 @@ describe("a mistake is explained with the name of the setting", () => {
     ['{ "memoryToSpareGiB": -1 }', '"memoryToSpareGiB" must be a number, 0 or more, but is -1'],
     ['{ "keepLogsDays": null }', '"keepLogsDays" must be a number above 0, but is null'],
     ['{ "bridge": "yes" }', '"bridge" must be true or false, but is "yes"'],
+    ['{ "keepAwake": 0 }', '"keepAwake" must be true or false, but is 0'],
     ['{ "ordinaryPlace": { "processors": 0 } }', '"ordinaryPlace.processors" must be a number above 0, but is 0'],
     ['{ "ordinaryPlace": 4 }', '"ordinaryPlace" must be an object with processors and memoryGiB, but is 4'],
     [
@@ -75,7 +77,7 @@ describe("a mistake is explained with the name of the setting", () => {
     ],
     [
       '{ "toString": 1 }',
-      '"toString" is not a setting. There are: port, memoryToSpareGiB, ordinaryPlace, keepLogsDays, bridge',
+      '"toString" is not a setting. There are: port, memoryToSpareGiB, ordinaryPlace, keepLogsDays, bridge, keepAwake',
     ],
     ["[]", 'it must be an object, such as { "port": 4664 }'],
   ];

@@ -34,6 +34,8 @@ export interface HistoryWorld {
 class NotWanted extends Error {}
 
 type Started = PastRun & { startedAt: number };
+/** How long it took, as far as anybody knows: while the computer slept nothing went on. */
+const ranFor = (run: Started): number => (run.slept ? 0 : msOf(run));
 const hasStarted = (run: PastRun): run is Started => run.startedAt !== null;
 
 export class History {
@@ -105,6 +107,7 @@ export class History {
   #one(id: number): PastOne {
     const row = this.#world.store.get(id)!;
     const { state, requester, branch, commitHash, askedAt, startedAt, endedAt, exitCode, processorSeconds, peakMemoryGiB, hold, work } = row;
+    const slept = row.slept === 1;
     const ms = startedAt === null ? null : msOf({ startedAt, endedAt: endedAt! });
     return {
       id,
@@ -119,7 +122,8 @@ export class History {
       waitedMs: Math.max(0, (startedAt ?? endedAt!) - askedAt),
       ms,
       exitCode,
-      processors: ms === null || processorSeconds === null ? null : processorSeconds / (ms / 1000),
+      slept,
+      processors: ms === null || processorSeconds === null || slept ? null : processorSeconds / (ms / 1000),
       // 0 is one that was over before the first look.
       memoryGiB: peakMemoryGiB || null,
       hasLog: this.#world.hasLog(row),
@@ -133,7 +137,7 @@ type Breathe = () => Promise<void>;
 
 /** What is the same for all sorts together and for one. */
 class Counted {
-  readonly totals: Totals = { runs: 0, failed: 0, cutShort: 0, ranMs: 0, waitedMs: 0, gaveUp: 0, gaveUpMs: 0 };
+  readonly totals: Totals = { runs: 0, failed: 0, cutShort: 0, ranMs: 0, waitedMs: 0, slept: 0, gaveUp: 0, gaveUpMs: 0 };
 
   count(run: PastRun): run is Started {
     const { totals } = this;
@@ -145,7 +149,8 @@ class Counted {
     totals.runs++;
     if (run.state === "failed") totals.failed++;
     else if (run.state !== "passed") totals.cutShort++;
-    totals.ranMs += msOf(run);
+    totals.slept += run.slept;
+    totals.ranMs += ranFor(run);
     totals.waitedMs += waitedOf(run);
     return true;
   }
@@ -168,7 +173,7 @@ class SortCount {
     if (run.state === "failed") sort.failed++;
     sort.letGo += run.letGo;
     sort.lastAt = Math.max(sort.lastAt, run.endedAt);
-    this.ranMs += msOf(run);
+    this.ranMs += ranFor(run);
     this.waitedMs += waitedOf(run);
     for (const which of toldFrom) {
       if (!tells(run, which)) continue;
@@ -206,7 +211,7 @@ class AllSorts extends Counted {
     sort.add(run);
     const day = this.#days.of(run.endedAt);
     day[run.state === "passed" || run.state === "failed" ? run.state : "cutShort"]++;
-    day.ranMs += msOf(run);
+    day.ranMs += ranFor(run);
     day.waitedMs += waitedOf(run);
     for (const what of ["ms", "processors", "memoryGiB"] as const) {
       const { which, expected, real } = measures[what];
