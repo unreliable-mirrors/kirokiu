@@ -43,7 +43,7 @@ async function stop(): Promise<number> {
   const { running, waiting } = await ask(service, service.status());
   await ask(service, service.stop());
   const giveUpAt = Date.now() + 10_000;
-  while (findService()?.pid === service.pid) {
+  while (service.lives) {
     if (Date.now() > giveUpAt) throw new KirokiuError(`The service was told to stop, but process ${service.pid} is still there`);
     await Bun.sleep(50);
   }

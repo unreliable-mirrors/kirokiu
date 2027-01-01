@@ -32,8 +32,7 @@ describe.concurrent("the service", () => {
     const { pid } = (await world.found())!;
     expect(new Set(services)).toEqual(new Set([pid]));
     expect(count(await world.log(), "Started")).toBe(1);
-    const ids = await Promise.all(runners.map(async (runner) => (await runner.hears("waiting")) ?? 0));
-    expect(new Set(ids).size).toBe(10);
+    await until("ten runs", () => world.rows().length === 10);
   }, 60_000);
 
   test("killed while two runs go on, the next one frees and forgets neither, and the one that waits waits on", async () => {

@@ -27,6 +27,8 @@ export function closeOnWindows(folder: string): void {
   // By number, as the name of the user can be the name of the computer too.
   const user = call(join(system, "whoami.exe"), "/user", "/fo", "csv", "/nh").match(/S-1-[\d-]+/)?.[0];
   if (!user) throw new Error(`Can't find out whose the folder ${folder} should be`);
+  // Rights that were given to the folder itself go first, and then those that come from its parent.
+  call(join(system, "icacls.exe"), folder, "/reset");
   call(join(system, "icacls.exe"), folder, "/inheritance:r", "/grant:r", `*${user}:(OI)(CI)F`);
 }
 

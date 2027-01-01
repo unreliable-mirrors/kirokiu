@@ -133,7 +133,7 @@ test("a message that is too long or makes no sense closes that connection and ha
   const good = await open();
   good.socket.send(JSON.stringify(ask("good")));
   const bad = [
-    "x".repeat(maxMessageBytes + 1),
+    JSON.stringify(ask("x".repeat(maxMessageBytes))),
     "not json",
     "[]",
     JSON.stringify({ type: "end", result: "passed", exitCode: 0 }),

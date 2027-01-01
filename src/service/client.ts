@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { exitCodes, KirokiuError } from "../errors.ts";
 import { kirokiuHome } from "../home.ts";
 import { startDetached } from "../platform/detached.ts";
+import { lives } from "../platform/process.ts";
 import * as files from "./files.ts";
 import type { ServiceInfo } from "./files.ts";
 import { paths, type QueueView, type ServiceStatus, type Welcome } from "./protocol.ts";
@@ -119,6 +120,11 @@ export class Service {
 
   get port(): number {
     return this.info.port;
+  }
+
+  /** Whether its process is still there. */
+  get lives(): boolean {
+    return lives(this.info);
   }
 
   async hello(): Promise<Welcome["answer"]> {
