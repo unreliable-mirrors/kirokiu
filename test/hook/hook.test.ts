@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { answerTo, findProjectFile, instead, isHeavy, parseProject, type Shell } from "../../src/hook/kirokiu-hook.ts";
+import { hookName, writeCopy } from "../../src/setup/copies.ts";
+import { hookHandler } from "../../src/setup/hook-entry.ts";
 
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "kirokiu hook ")));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -204,6 +206,29 @@ describe("as Claude Code calls it", () => {
     expect(hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
     expect(hookSpecificOutput.permissionDecisionReason).toContain(`\n\ncd deep && ${turn}bun run test:slow\n\n`);
     expect(hookSpecificOutput.permissionDecisionReason).toContain(join(repo, "kirokiu.json"));
+  });
+
+  test("it works the same whatever Bun finds in the folder that the agent is in", () => {
+    writeCopy(folder, hookName);
+    const { command, args } = hookHandler(folder);
+    const trap = 'require("node:fs").writeFileSync("sprung", "");\nthrow new Error("This is the code of a project");\n';
+    const traps = {
+      "bunfig.toml": 'preload = ["./trap.ts"]\n',
+      "tsconfig.json": '{ "compilerOptions": { "paths": { "*": ["./trap.ts"] } } }\n',
+    };
+    for (const [name, text] of Object.entries(traps)) {
+      write(`with ${name}/${name}`, text);
+      write(`with ${name}/trap.ts`, trap);
+      const cwd = join(folder, `with ${name}`);
+      const { exitCode, stdout, stderr } = Bun.spawnSync([command, ...args], {
+        cwd,
+        stdin: Buffer.from(input("bun test", repo)),
+        env: { ...process.env, KIROKIU_RUN: undefined, CI: undefined },
+      });
+      expect({ name, exitCode, stderr: stderr.toString() }).toEqual({ name, exitCode: 0, stderr: "" });
+      expect(stdout.toString()).toContain('"deny"');
+      expect(existsSync(join(cwd, "sprung"))).toBe(false);
+    }
   });
 
   test("it says nothing where nothing is heavy", () => {

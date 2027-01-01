@@ -337,6 +337,15 @@ describe.concurrent("the service", () => {
     expect(readLiveService(world.home)?.pid).toBe(pid);
   }, 60_000);
 
+  test("nothing that Bun finds in its home folder runs in it", async () => {
+    await using world = await World.open();
+    const ran = join(world.home, "ran");
+    writeFileSync(join(world.home, "trap.ts"), `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "");\n`);
+    writeFileSync(join(world.home, "bunfig.toml"), 'preload = ["./trap.ts"]\n');
+    await world.service();
+    expect(existsSync(ran)).toBe(false);
+  }, 60_000);
+
   test("its working folder is its home, so the folder kirokiu is installed in can be replaced", async () => {
     await using world = await World.open();
     const copy = copyOf(world, "copy", version);

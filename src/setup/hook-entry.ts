@@ -1,6 +1,7 @@
 // The entry in Claude Code's settings that calls the hook.
 
 import { realpathSync } from "node:fs";
+import { aloneFlags } from "../platform/detached.ts";
 import { copyPath, hookName } from "./copies.ts";
 import { append, parseJson, set, take, type Json, type Path } from "./json-edit.ts";
 
@@ -20,7 +21,8 @@ const matcher = "Bash|PowerShell";
  *
  * - With `args` Claude Code starts Bun directly. Otherwise a shell would start first, on Windows Git Bash, and every
  *   shell command of every agent would wait for it too.
- * - Without the flag Bun would load the .env of the folder that the agent works in.
+ * - Without the flags Bun would use the .env, bunfig.toml and tsconfig.json of the folder that the agent works in, and a
+ *   `preload` there would run in the hook, or stop it.
  * - Should the hook fail or take longer than these seconds, the command goes ahead. That is so by default too, except
  *   on Windows without Git Bash.
  */
@@ -28,7 +30,7 @@ export function hookHandler(home: string): Handler {
   return {
     type: "command",
     command: bunPath(),
-    args: ["--no-env-file", copyPath(home, hookName)],
+    args: [...aloneFlags, copyPath(home, hookName)],
     timeout: 10,
     onFailure: "continue",
   };

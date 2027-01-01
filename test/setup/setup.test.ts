@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { aloneFlags } from "../../src/platform/detached.ts";
 import { refreshCopies } from "../../src/setup/copies.ts";
 import { usualPlaces } from "../../src/setup/places.ts";
 import { planSetup } from "../../src/setup/plan.ts";
@@ -39,7 +40,7 @@ describe("setup on an empty computer", () => {
           {
             type: "command",
             command: expect.stringMatching(/bun(\.exe)?$/),
-            args: ["--no-env-file", join(places.home, "kirokiu-hook.ts")],
+            args: [...aloneFlags, join(places.home, "kirokiu-hook.ts")],
             timeout: 10,
             onFailure: "continue",
           },
@@ -192,7 +193,7 @@ describe("what the user changed since", () => {
     expect(computer.read(computer.memory)).toBe(`# Mine\n${importOf(computer.places.home)}\nBe short.\n`);
     const { PreToolUse } = parsed(computer.read(computer.settings)).hooks;
     expect(PreToolUse).toEqual([
-      { matcher: "Bash", hooks: [{ type: "command", command: expect.any(String), args: ["--no-env-file", join(computer.places.home, "kirokiu-hook.ts")], timeout: 3 }] },
+      { matcher: "Bash", hooks: [{ type: "command", command: expect.any(String), args: [...aloneFlags, join(computer.places.home, "kirokiu-hook.ts")], timeout: 3 }] },
     ]);
   });
 

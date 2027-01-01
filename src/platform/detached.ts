@@ -16,8 +16,12 @@ export interface Program {
 
 const apart = { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, windowsHide: true } as const;
 
-/** Without `--no-env-file` Bun would read the `.env` of the working folder. */
-const commandOf = ({ script, args }: Program) => [process.execPath, "--no-env-file", script, ...args];
+const empty = process.platform === "win32" ? "\\\\.\\NUL" : "/dev/null";
+
+/** With these Bun uses no .env, bunfig.toml and tsconfig.json of its working folder, as in the first line of `cli.ts`. */
+export const aloneFlags = ["--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`];
+
+const commandOf = ({ script, args }: Program) => [process.execPath, ...aloneFlags, script, ...args];
 
 export async function startDetached(program: Program): Promise<void> {
   const step = { script: join(import.meta.dir, "detached-step.ts"), args: [program.script, ...program.args] };
