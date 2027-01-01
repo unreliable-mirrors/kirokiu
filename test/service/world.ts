@@ -15,6 +15,7 @@ import { takeLock } from "../../src/service/lock.ts";
 import type { Kind } from "../../src/scheduler/types.ts";
 import { childrenFolder } from "../runner/children.ts";
 import { bridgeFile, OlderQueue } from "./older.ts";
+import { testIsOver } from "./over.ts";
 
 type Found<T> = Exclude<T, null | undefined | false | 0 | "">;
 
@@ -182,8 +183,9 @@ export class World {
 
   async [Symbol.asyncDispose](): Promise<void> {
     if (!open.delete(this)) return;
-    // A service that isn't in service.json ends by this. See `fast.ts`.
-    rmSync(join(this.home, "config.json"), { force: true });
+    // A service that isn't in service.json ends by this, and one that starts only now doesn't start. Without the file
+    // it would be a real one with the usual settings, and take the port of the user's own. See `fast.ts`.
+    writeFileSync(join(this.home, "config.json"), testIsOver);
     for (const child of this.#processes) child.kill("SIGKILL");
     await Promise.all(this.#processes.map(({ exited }) => exited));
     // Behind kirokiu.exe, or behind a program that called it, a runner lives on for a moment. It would miss the service

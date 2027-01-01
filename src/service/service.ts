@@ -114,6 +114,8 @@ export async function runService(home: string, log: Log, surroundings = usual): 
     void awake?.look(turns.count("running") > 0);
     guard(log, record);
     guard(log, clean);
+    // It would keep the port, and no other service could start.
+    guard(log, () => files.hasServiceInfo(home) || ended.resolve("its folder or its service.json was deleted"));
   }, tickMs);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => ended.resolve(signal));
 

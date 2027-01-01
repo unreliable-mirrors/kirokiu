@@ -1,6 +1,6 @@
 // The files in kirokiu's folder through which commands and the service find each other.
 
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makePrivateFolder } from "../platform/private-folder.ts";
 import { lives, type ProcessId } from "../platform/process.ts";
@@ -46,6 +46,8 @@ export function readLiveService(home: string): ServiceInfo | null {
 }
 
 export const writeServiceInfo = (home: string, info: ServiceInfo) => write(infoFile(home), info);
+/** False once somebody has deleted it, and most often the whole folder with it. Then no command can find the service. */
+export const hasServiceInfo = (home: string) => statSync(infoFile(home), { throwIfNoEntry: false }) !== undefined;
 export const removeServiceInfo = (home: string) => rmSync(infoFile(home), { force: true });
 
 export function readStartError(home: string): StartError | null {

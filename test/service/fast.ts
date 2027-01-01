@@ -5,11 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enter } from "../../src/service/entry.ts";
 import { bridgeFile } from "./older.ts";
+import { testIsOver } from "./over.ts";
 import { powerFile } from "./power-file.ts";
 
 // Whatever happens to the test that started it, it never stays behind.
 const settings = join(process.argv[2]!, "config.json");
-setInterval(() => existsSync(settings) || process.exit(1), 500);
+setInterval(() => (existsSync(settings) && readFileSync(settings, "utf8") !== testIsOver) || process.exit(1), 500);
 setTimeout(() => process.exit(1), 120_000);
 
 // Never by `config.json`: a real service that somebody starts for this home would then use the real older queue.
