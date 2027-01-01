@@ -38,10 +38,10 @@ export function belongsTo(pid: number, run: number, home: string): boolean {
   return resolve(valueOf("KIROKIU_HOME") || join(homedir(), ".kirokiu")) === resolve(home);
 }
 
-const ownProcesses = () => (process.platform === "darwin" ? ownProcessesOnMac() : ownProcessesOnLinux());
+export const ownProcesses = () => (process.platform === "darwin" ? ownProcessesOnMac() : ownProcessesOnLinux());
 
 /** Empty if it can't be read, as the process has ended. */
-function environmentOf(pid: number): string[] {
+export function environmentOf(pid: number): string[] {
   if (process.platform === "darwin") return environmentOnMac(pid);
   try {
     return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
