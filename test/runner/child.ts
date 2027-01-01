@@ -89,7 +89,7 @@ switch (what) {
   // Reads nothing until it is told to, and then counts.
   case "sip": {
     register("sip");
-    setTimeout(() => process.exit(1), 40_000);
+    setTimeout(() => process.exit(1), 40_000).unref();
     while (!existsSync(join(process.env.KIROKIU_HOME!, "go"))) await Bun.sleep(50);
     let bytes = 0;
     for await (const chunk of Bun.stdin.stream()) bytes += chunk.length;
