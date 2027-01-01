@@ -381,7 +381,10 @@ describe("versions", () => {
     expect(before).toBeString();
     expect(readInstallation(folder)).toBe(before);
     writeFileSync(join(folder, "src/new.ts"), "");
-    expect(readInstallation(folder)).not.toBe(before);
+    const later = readInstallation(folder);
+    expect(later).not.toBe(before);
+    writeFileSync(join(folder, "SOP.md"), "Other rules.\n");
+    expect(readInstallation(folder)).not.toBe(later);
     rmSync(folder, { recursive: true });
     expect(readInstallation(folder)).toBeNull();
   });

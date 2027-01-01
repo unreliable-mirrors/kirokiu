@@ -56,3 +56,15 @@ jobs:
       - name: Check it, with awkward arguments too
         working-directory: ${{ runner.temp }}
         run: bun "$GITHUB_WORKSPACE/source/test/installed.ts"
+      # Only here the real folders of a user are used: this computer is thrown away afterwards.
+      - name: Set it up, look at it, and take it back
+        working-directory: ${{ runner.temp }}
+        run: |
+          kirokiu setup --yes
+          kirokiu doctor
+          test "$(cat ~/.claude/CLAUDE.md)" = "@~/.kirokiu/kirokiu-rules.md"
+          kirokiu setup --undo --yes
+          test ! -e ~/.claude/CLAUDE.md
+          test ! -e ~/.claude/settings.json
+      - name: How long the hook takes
+        run: bun source/scripts/hook-speed.ts
