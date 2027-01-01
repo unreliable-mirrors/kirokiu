@@ -144,7 +144,11 @@ describe.concurrent("the installed hold", () => {
     await until("the free turn", () => world.rows()[0]!.state !== "running");
   }, 30_000);
 
-  test("lets several scripts wait and one lead, as the README shows", async () => {
+  // Each with its own queue: after one round it may know that these are small, and then several lead at once.
+  test.each([
+    ["passes", [0, 0, 0]],
+    ["fails", [1, 1, 4]],
+  ])("lets several scripts wait and one lead, as the README shows, and what it tests %s", async (result, exitCodes) => {
     await using world = await World.open();
     await world.readyService();
     const readme = await Bun.file(join(import.meta.dir, "../README.md")).text();
@@ -186,12 +190,9 @@ process.exit(existsSync("broken") ? 4 : 0);\n`,
     };
     const tested = () => readFileSync(join(project, "tested"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 
-    expect(await gather()).toEqual([0, 0, 0]);
-    expect(tested()).toMatchObject([{ inner: 0, branches: [...branches].sort() }]);
+    if (result === "fails") writeFileSync(join(project, "broken"), "");
+    expect(await gather()).toEqual(exitCodes);
+    expect(tested()).toEqual([{ id: expect.any(String), inner: 0, branches: [...branches].sort() }]);
     expect(world.rows()[Number(tested()[0].id) - 1]).toMatchObject({ name: "gathered tests", state: "passed" });
-
-    writeFileSync(join(project, "broken"), "");
-    expect(await gather()).toEqual([1, 1, 4]);
-    expect(tested()).toHaveLength(2);
   }, 60_000);
 });
