@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { lives, startOf } from "../../src/platform/process.ts";
-import { kirokiu, outcome, until, World } from "../service/world.ts";
+import { kirokiu, until, World } from "../service/world.ts";
 
 const onWindows = process.platform === "win32";
 const child = (...words: string[]) => [process.execPath, join(import.meta.dir, "child.ts"), ...words];
@@ -119,6 +119,16 @@ describe.concurrent("nothing is left of a run", () => {
     expect(world.rows()).toMatchObject([{ state: "failed", exitCode: 5 }]);
   }, 60_000);
 
+  test("before the next one gets its turn: the memory has to be free by then", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const first = world.spawn([...kirokiu, "run", "first", "--alone", "--", ...child("tree", "end")]);
+    await until("the first", () => world.children().child);
+    const { stdout } = await world.kirokiu("run", "next", "--", ...child("look"));
+    expect(JSON.parse(stdout)).toEqual({ child: false, apart: false });
+    expect(await first.exited).toBe(5);
+  }, 60_000);
+
   test("after the outer one of two is stopped", async () => {
     await using world = await World.open();
     await world.readyService();
@@ -134,7 +144,8 @@ describe.concurrent("nothing is left of a run", () => {
     const beside = world.spawn(child("stay", "beside"), { KIROKIU_RUN: "1" });
     await until("the one beside", () => world.children().beside);
     const inner = world.spawn([...kirokiu, "run", "x", "--", ...child("tree", "end")], { KIROKIU_RUN: "1" });
-    expect((await outcome(inner)).exitCode).toBe(5);
+    // What left the group still has the output open, so it isn't over yet.
+    expect(await inner.exited).toBe(5);
     expect(lives(world.children().child!)).toBe(false);
     expect(startOf(beside.pid)).not.toBeNull();
   }, 60_000);
@@ -152,6 +163,15 @@ describe.concurrent("nothing is left of a run", () => {
     });
     process.kill(-group, "SIGKILL");
     await allGone(all);
+  }, 60_000);
+
+  test.if(!onWindows)("after the command ended by itself, and the watchdog is gone too", async () => {
+    await using world = await World.open();
+    const run = world.spawn([...kirokiu, "run", "x", "--", "sh", "-c", "echo $$"], { CI: "1" });
+    const id = (await new Response(run.stdout).text()).trim();
+    expect(id).toMatch(/^\d+$/);
+    const watchdogs = () => Bun.spawnSync(["ps", "-A", "-o", "args="]).stdout.toString().split("\n");
+    await until("its end", () => !watchdogs().some((line) => line.includes("read x") && line.trim().endsWith(` ${id}`)), 5_000);
   }, 60_000);
 
   test.if(!onWindows)("with SIGHUP switched off, as nohup does, it outlives a terminal that closes", async () => {

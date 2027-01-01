@@ -104,7 +104,7 @@ async function runInTurn(order: Order, program: Program, stop: Stop): Promise<nu
   const output = new Output((chunk) => log.write(chunk));
   output.pass(started.output, 1);
   output.pass(started.error, 2);
-  const stopMeasuring = measure(started, (use) => turn.report(use));
+  const stopMeasuring = measure(tree, started, (use) => turn.report(use));
 
   const { exitCode, isStopped } = await untilOver(tree, started.exitCode, stop);
   stopMeasuring();
@@ -119,10 +119,12 @@ async function runInTurn(order: Order, program: Program, stop: Stop): Promise<nu
 
 /** Until the command has ended or somebody stops it, and nothing of its tree is left. */
 async function untilOver(tree: Tree, command: Promise<number>, stop: Stop): Promise<{ exitCode: number; isStopped: boolean }> {
-  const exitCode = await Promise.race([command, stop.asked]);
-  const isStopped = stop.exitCode !== null || (process.platform === "win32" && exitCode === endedByCtrlC);
+  const ended = await Promise.race([command, stop.asked]);
+  // Of the two, the signal says more. One that comes after this changes nothing any more.
+  const exitCode = stop.exitCode ?? ended;
+  const isStopped = stop.exitCode !== null || (process.platform === "win32" && ended === endedByCtrlC);
   await tree.end(isStopped);
-  return { exitCode: stop.exitCode ?? exitCode, isStopped };
+  return { exitCode, isStopped };
 }
 
 const atMost = (ms: number, what: Promise<unknown>) => Promise.race([what, Bun.sleep(ms)]);

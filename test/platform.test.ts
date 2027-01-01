@@ -1,11 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { totalmem, tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandLine } from "../src/platform/detached.ts";
 import { endLeftovers } from "../src/platform/leftovers.ts";
+import { makeTree } from "../src/platform/make-tree.ts";
 import { freeMemoryGiB } from "../src/platform/memory.ts";
 import { closeOnWindows } from "../src/platform/private-folder.ts";
+import { findProgram } from "../src/platform/program.ts";
 import { lives, startOf, thisProcess, type ProcessId } from "../src/platform/process.ts";
 import { until, World } from "./service/world.ts";
 
@@ -84,6 +86,31 @@ test.if(!onWindows)("what a lost run left is found by its mark: run 1 isn't run 
     for (const child of [...ours, ...others]) child.kill("SIGKILL");
   }
 });
+
+test.if(!onWindows)("the pipe of a command is closed once it was read, and also if nobody wants the rest", async () => {
+  const nextFile = () => {
+    const file = openSync(folder, "r");
+    closeSync(file);
+    return file;
+  };
+  const words = ["sh", "-c", "echo one; echo two; sleep 0.1; echo three; exit 7"];
+  const before = nextFile();
+  for (let i = 0; i < 10; i++) {
+    const tree = makeTree(null);
+    const { output, error, exitCode } = tree.start({ program: findProgram(words), env: process.env, output: "read" });
+    let text = "";
+    // It would throw if Bun had closed it before us.
+    for await (const chunk of output!) {
+      text += Buffer.from(chunk).toString();
+      if (i % 2) break;
+    }
+    if (error) for await (const _ of error);
+    if (i % 2 === 0) expect({ text, exitCode: await exitCode }).toEqual({ text: "one\ntwo\nthree\n", exitCode: 7 });
+    await exitCode;
+    await tree.end(false);
+  }
+  await until("all files to be closed", () => nextFile() <= before, 5_000);
+}, 20_000);
 
 describe.concurrent("a detached program", () => {
   interface Shown extends ProcessId {

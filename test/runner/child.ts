@@ -1,9 +1,9 @@
 // What the tests let `kirokiu run` start: `bun child.ts <what> [...]`. Those that stay write down who they are in the
 // home folder, and never live longer than 40 s.
 
-import { existsSync, mkdirSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { thisProcess } from "../../src/platform/process.ts";
+import { lives, thisProcess } from "../../src/platform/process.ts";
 import { childrenFolder } from "./children.ts";
 
 const [what, ...words] = process.argv.slice(2);
@@ -56,6 +56,14 @@ switch (what) {
     start("escaped", { detached: true, env: {} }).unref();
     await Bun.sleep(700);
     process.exit(0);
+
+  // Which of the others live.
+  case "look": {
+    const folder = childrenFolder(process.env.KIROKIU_HOME!);
+    const all = readdirSync(folder).map((name) => [name, lives(JSON.parse(readFileSync(join(folder, name), "utf8")))]);
+    writeAll(1, Buffer.from(JSON.stringify(Object.fromEntries(all))));
+    break;
+  }
 
   case "show":
     writeAll(1, Buffer.from(JSON.stringify({ args: words, folder: process.cwd(), env: process.env, input: await Bun.stdin.text() })));
