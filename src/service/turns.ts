@@ -56,9 +56,10 @@ type Ask = Extract<RunnerMessage, { type: "ask" }>;
 const sleptMs = 60_000;
 
 /**
- * Over about this time the processors of a run are averaged, the latest counting most. In test suites that were measured,
- * the use was up to 2.5 times the average for a few seconds and twice for about 12. With 10 s some of that would nearly
- * count as `overuse`, and with 20 none comes near. One that goes on with 3 times as much is noticed after about 14 s.
+ * Over about this time the processors of a run are averaged, the latest counting most. Six runs of a test suite were
+ * measured, and used up to 4 times their average for a few seconds. Averaged like this, the highest was 1.3 times what
+ * would be expected after them. With 10 s it was 1.47 times, nearly `overuse`. One that goes on with 3 times as much is
+ * noticed after about 14 s, and one with twice as much after 28.
  */
 const steadyMs = 20_000;
 
