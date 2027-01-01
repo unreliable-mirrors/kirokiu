@@ -49,6 +49,23 @@ The numbers are of the last 10 runs at most; "off" is how far the expectation wa
 `);
 }, 60_000);
 
+test("stats leaves out holds that let go at once, and says so", async () => {
+  await using world = await withPast((store) => {
+    for (let i = 0; i < 2; i++) addPast(store, { name: "gathered", hold: true, minutes: 20, processors: 3, memoryGiB: 4 });
+    for (let i = 0; i < 12; i++) addPast(store, { name: "gathered", hold: true, minutes: 0.01, processors: 0.1, memoryGiB: 0.1 });
+  });
+  expect(readStatistics(world.home)).toMatchObject([
+    {
+      ...{ runs: 14, failed: 0, letGo: 12, ms: { usual: { value: 1_200_000, runs: 2 } } },
+      ...{ processors: { usual: { value: 3, runs: 2 } }, memoryGiB: { usual: { value: 4, runs: 2 } } },
+    },
+  ]);
+  const note = 'A hold that let go at once is in "runs" and "waited", and in no other number.\n';
+  expect((await world.kirokiu("stats")).stdout).toEndWith(note);
+  const one = await world.kirokiu("stats", "gathered");
+  expect(one.stdout).toStartWith("a game, gathered: 14 ended, 0 of them failed, 12 let go at once and don't count, the last one on ");
+}, 60_000);
+
 test("stats works without a service and before the first run, starts nothing, and fails for a name that nobody has", async () => {
   await using world = await World.open();
   expect(await world.kirokiu("stats")).toEqual({ exitCode: 0, stdout: "No run has ended yet.\n", stderr: "" });

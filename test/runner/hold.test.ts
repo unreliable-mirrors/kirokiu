@@ -5,6 +5,10 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { onlyCallsKirokiu } from "../../src/platform/caller.ts";
 import { lives } from "../../src/platform/process.ts";
+import { projectOf } from "../../src/runner/project.ts";
+import { Store } from "../../src/service/database.ts";
+import { databaseFile } from "../../src/service/files.ts";
+import { addPast } from "../service/past.ts";
 import { kirokiu, outcome, until, World } from "../service/world.ts";
 
 const onWindows = process.platform === "win32";
@@ -49,6 +53,33 @@ describe.concurrent("kirokiu hold", () => {
     expect(states(world)).toEqual(["passed", "passed"]);
     // What its caller used, which is this test.
     expect(world.rows()[0]!.peakMemoryGiB).toBeGreaterThan(0.01);
+  }, 60_000);
+
+  test("one that lets go at once and one whose caller is killed leave a heavy sort as heavy as it was", async () => {
+    await using world = await World.open();
+    const store = new Store(databaseFile(world.home));
+    const { project } = projectOf(process.cwd());
+    addPast(store, { project, name: "x", minutes: 60, processors: 7, memoryGiB: 8 });
+    store.close();
+    await world.readyService();
+    for (let i = 0; i < 3; i++) {
+      const hold = world.spawn([...kirokiu, "hold", "x"]);
+      await answerOf(hold);
+      hold.stdin.end();
+      expect(await hold.exited).toBe(0);
+    }
+    world.spawn(child("caller", "pipe-detached", ...kirokiu, "hold", "x"));
+    await isRunning(world, 5);
+    process.kill((await until("the caller", () => world.children().caller)).pid, "SIGKILL");
+    await until("the end of the hold", () => world.rows()[4]!.state !== "running");
+    expect((await world.kirokiu("run", "x", "--", ...shell("exit 0"))).exitCode).toBe(0);
+    expect(states(world)).toEqual(Array(6).fill("passed"));
+    const { expectedProcessors, expectedMemoryGiB, expectedMs } = world.rows()[5]!;
+    expect({ expectedProcessors, expectedMemoryGiB, expectedMs }).toEqual({
+      expectedProcessors: 7,
+      expectedMemoryGiB: 8 * 1.1,
+      expectedMs: 3_600_000,
+    });
   }, 60_000);
 
   test("while it waits it says so on the error output alone, and closing its input gives the place back", async () => {

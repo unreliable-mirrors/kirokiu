@@ -115,16 +115,34 @@ export interface NewRun {
 /** Runs of the same sort are expected to cost the same. */
 export type Sort = Pick<RunRow, "project" | "name">;
 
+export interface EndedSort extends Sort {
+  /** All that started and ended. */
+  runs: number;
+  failed: number;
+  /** Each a `hold` that did nothing, so it doesn't count for what the sort costs. */
+  letGo: number;
+  /** When the last one ended. */
+  lastAt: number;
+}
+
 export type EndedRun = RunRow & { startedAt: number; endedAt: number };
+
+/**
+ * A `hold` that let go at once did nothing, and one whose caller was killed then looks the same. So one tells something
+ * only if it took 10 s, or 10 s of one processor. Letting go takes a script far less of both.
+ */
+const didSomething = "(NOT hold OR endedAt - startedAt >= 10000 OR ifnull(processorSeconds, 0) >= 10)";
 
 /** What a run has to be to tell something. One from before anything was measured has no numbers, and isn't zero. */
 const telling = {
   /** However it ended, it needed at least that much. 0 is one that was over before the first look. */
-  memory: "peakMemoryGiB > 0",
+  memory: `peakMemoryGiB > 0 AND ${didSomething}`,
   /** Not one that somebody stopped, maybe while it still began, nor one whose end nobody saw. */
-  processors: "processorSeconds IS NOT NULL AND state IN ('passed', 'failed')",
-  allOfPassed: "state = 'passed' AND peakMemoryGiB > 0 AND processorSeconds IS NOT NULL",
-  time: "state = 'passed' AND work IS NULL",
+  processors: `processorSeconds IS NOT NULL AND state IN ('passed', 'failed') AND ${didSomething}`,
+  /** Not a `hold`: nobody knows whether its work was done. */
+  allOfPassed: "state = 'passed' AND NOT hold AND peakMemoryGiB > 0 AND processorSeconds IS NOT NULL",
+  time: "state = 'passed' AND NOT hold AND work IS NULL",
+  timeOfHold: `state = 'passed' AND hold AND ${didSomething}`,
   timeOfWork: "state = 'passed' AND work > 0",
   waiting: "TRUE",
 };
@@ -259,14 +277,15 @@ export class Store {
   }
 
   /** Every sort that has ended runs, the one that ran last first. */
-  sorts(name: string | null): (Sort & { runs: number; failed: number; lastAt: number })[] {
+  sorts(name: string | null): EndedSort[] {
     return this.#database
       .query(
-        `SELECT project, name, count(*) AS runs, sum(state = 'failed') AS failed, max(endedAt) AS lastAt FROM runs
+        `SELECT project, name, count(*) AS runs, sum(state = 'failed') AS failed,
+         sum(NOT ${didSomething}) AS letGo, max(endedAt) AS lastAt FROM runs
          WHERE startedAt IS NOT NULL AND endedAt IS NOT NULL AND name = ifnull(?, name)
          GROUP BY project, name ORDER BY lastAt DESC`,
       )
-      .all(name) as (Sort & { runs: number; failed: number; lastAt: number })[];
+      .all(name) as EndedSort[];
   }
 
   addComputer(at: number, { processors, memoryGiB, freeMemoryGiB, running, waiting }: ComputerUse): void {

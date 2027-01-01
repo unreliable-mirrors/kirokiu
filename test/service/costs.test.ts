@@ -70,6 +70,67 @@ test("stopped and lost runs count only for memory, and not as one of the 3", () 
   }
 });
 
+/** One that lets go at once, or whose caller was killed then: both look like this. */
+const letGo: Past = { hold: true, minutes: 0.01, processors: 0.5, memoryGiB: 0.1 };
+const heavyWork: Past = { minutes: 60, processors: 7, memoryGiB: 8 };
+const heavyCost = { minutes: 60, processors: 7, memoryGiB: 8.8 };
+
+for (const [what, hold] of [["run", false], ["held", true]] as const) {
+  const before = after(times(3, { ...heavyWork, hold }));
+
+  test(`holds that let go at once don't lower the processors of a heavy sort that is ${what}`, () => {
+    expect(before.processors).toBe(7);
+    expect(after([...times(3, { ...heavyWork, hold }), ...times(12, letGo)]).processors).toBe(7);
+  });
+
+  test(`holds that let go at once don't lower the memory of a heavy sort that is ${what}`, () => {
+    expect(before.memoryGiB).toBe(8.8);
+    expect(after([...times(3, { ...heavyWork, hold }), ...times(12, letGo)]).memoryGiB).toBe(8.8);
+  });
+
+  test(`holds that let go at once don't lower the time of a heavy sort that is ${what}`, () => {
+    expect(before.minutes).toBe(60);
+    expect(after([...times(3, { ...heavyWork, hold }), ...times(12, letGo)]).minutes).toBe(60);
+  });
+
+  test(`holds whose caller was killed don't lower what is expected of a heavy sort that is ${what}`, () => {
+    const heavy = times(3, { ...heavyWork, hold });
+    for (const state of ["passed", "stopped"] as const) {
+      expect(after([...heavy, ...times(12, { ...letGo, state })])).toEqual(heavyCost);
+      // In the middle of their work.
+      const killed: Past = { hold: true, state, minutes: 15, processors: 2, memoryGiB: 2 };
+      expect(after([...heavy, ...times(3, killed)])).toEqual(heavyCost);
+    }
+  });
+}
+
+test("a hold that did heavy work raises what is expected, of a sort that is run too", () => {
+  const held: Past = { ...heavyWork, hold: true };
+  expect(after([held])).toEqual(heavyCost);
+  expect(after([...times(3), ...times(3, held)])).toEqual(heavyCost);
+});
+
+test("a hold counts from 10 s on, or if it used 10 s of one processor", () => {
+  const memoryAfter = (seconds: number, processors: number) =>
+    after([{ hold: true, minutes: seconds / 60, processors, memoryGiB: 8 }]).memoryGiB;
+  expect([memoryAfter(9, 1), memoryAfter(10, 0)]).toEqual([6, 8.8]);
+  expect([memoryAfter(2, 4), memoryAfter(2, 6)]).toEqual([6, 8.8]);
+});
+
+test("a sort that is only ever held never gets below an ordinary place for 10 minutes", () => {
+  expect(after(times(10, { hold: true, minutes: 2, processors: 1, memoryGiB: 1 }))).toEqual(ordinary);
+});
+
+test("holds that let go at once don't push out what a failed run showed", () => {
+  const failed: Past = { state: "failed", processors: 7, memoryGiB: 8 };
+  expect(after([failed, ...times(12, letGo)])).toEqual({ ...heavyCost, minutes: 10 });
+});
+
+test("how long a hold took says nothing about a run with --work", () => {
+  const past = [...times(3, { work: 100, minutes: 10 }), { ...heavyWork, hold: true }];
+  expect(after(past, { work: 50 }).minutes).toBe(5);
+});
+
 test("one very slow run hardly changes what is expected", () => {
   const usual = Array.from({ length: 9 }, (_, i) => ({ minutes: 9 + i / 4 }));
   const before = after(usual).minutes;

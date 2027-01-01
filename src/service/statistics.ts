@@ -3,7 +3,7 @@
 
 import { existsSync } from "node:fs";
 import { lastRuns, median, msOf, processorsOf } from "./costs.ts";
-import { Store, type EndedRun, type Sort } from "./database.ts";
+import { Store, type EndedRun, type EndedSort } from "./database.ts";
 import { databaseFile } from "./files.ts";
 
 /** A number, and how many runs it rests on. */
@@ -18,12 +18,7 @@ export interface Measured {
   off: Known | null;
 }
 
-export interface SortStatistics extends Sort {
-  /** All that started and ended. */
-  runs: number;
-  failed: number;
-  /** When the last one ended. */
-  lastAt: number;
+export interface SortStatistics extends EndedSort {
   ms: Measured;
   /** For each unit of `--work`. */
   msOfWork: Known | null;
@@ -45,10 +40,10 @@ export function readStatistics(home: string, name?: string): SortStatistics[] {
   }
 }
 
-function statisticsOf(store: Store, sort: ReturnType<Store["sorts"]>[number]): SortStatistics {
+function statisticsOf(store: Store, sort: EndedSort): SortStatistics {
   const last = (which: Parameters<Store["lastOf"]>[1]) => store.lastOf(sort, which, lastRuns);
   const ofWork = last("timeOfWork");
-  const passed = [...last("time"), ...ofWork].sort((a, b) => b.id - a.id).slice(0, lastRuns);
+  const passed = [...last("time"), ...last("timeOfHold"), ...ofWork].sort((a, b) => b.id - a.id).slice(0, lastRuns);
   const [busy, sized] = [last("processors"), last("memory")];
   // One that was stopped needed less than it would have, so it says nothing about the expectation.
   const whole = sized.filter(({ state }) => state === "passed" || state === "failed");

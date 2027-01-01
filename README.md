@@ -130,7 +130,7 @@ A restart of the service disturbs neither of them.
 ## A turn for a script
 `kirokiu hold [--long | --alone] [--pid PID] <name>` is for a script that does its work itself. It prints `granted <id>` once it has the turn, and nothing else. What it says while it waits is on the error output.
 
-- **It keeps the turn until its input closes,** or until the script ends in any way. After a closed input it ends with 0, and the run counts as passed: kirokiu doesn't know more.
+- **It keeps the turn until its input closes,** or until the script ends in any way. After a closed input it ends with 0, and the run counts as passed: kirokiu doesn't know more. So it [only ever raises](#what-a-run-costs) what is expected.
 - **Closing its input while it waits gives the place back.** It ends with 1 then, and never prints `granted`. Its input has to be a pipe that stays open: with `/dev/null` it gives up at once.
 - **The script gives `KIROKIU_RUN=<id>` to what it starts,** so that a `kirokiu run` in there doesn't wait for its own turn.
 - **Inside another turn it grants at once,** with the id of that turn. On CI it does so too, with 0, which counts as being inside a turn. So the script does the same everywhere.
@@ -200,7 +200,13 @@ Runs with the same name in the same project are of the same sort. The project is
 - **Time:** the median of the last 10 that passed. With `--work N`, for each unit of work.
 - **With fewer than 3 runs that passed,** at least 4 processors and 6 GiB, and 10 minutes if none has passed yet.
 
-Failed runs count for memory and processors, and runs that were stopped only for memory, and both only if they needed more than those that passed. On Windows the peak is exact; on macOS and Linux one that lasts less than 2 seconds may be missed. Measuring takes less than 1% of one processor.
+Failed runs count for memory and processors, and runs that were stopped only for memory, and both only if they needed more than those that passed. A `hold` too can only raise what is expected, as kirokiu can't tell whether its work was done:
+
+- **One that let go at once doesn't count,** which is one that took less than 10 seconds, and less than 10 seconds of one processor.
+- **The others count** for memory and processors, and for the time with what three out of four of the last 10 stayed under. That time isn't used for a run with `--work`.
+- **A sort that is only ever held** is never expected to need less than 4 processors, 6 GiB and 10 minutes.
+
+On Windows the peak is exact; on macOS and Linux one that lasts less than 2 seconds may be missed. Measuring takes less than 1% of one processor.
 
 `kirokiu stats` shows the sorts that ran last, and `kirokiu stats <name>` tells more about one. Both read only what is written down, and need no service.
 

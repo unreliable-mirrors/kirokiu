@@ -24,13 +24,16 @@ export const learnedCosts =
   ({ ordinaryPlace }: Config, store: Pick<Store, "lastOf">): Costs =>
   (run) => {
     // One that failed shows at least what it needed: it may raise what is expected, and never lower it. Otherwise a few
-    // that fail at once, as the code doesn't compile, would make a heavy sort look small.
+    // that fail at once, as the code doesn't compile, would make a heavy sort look small. The same goes for a `hold`, as
+    // one whose caller was killed looks like one that did its work.
     const passed = store.lastOf(run, "allOfPassed", lastRuns);
     const peaks = [...passed, ...store.lastOf(run, "memory", lastRuns)].map(({ peakMemoryGiB }) => peakMemoryGiB!);
     const inUse = [passed, store.lastOf(run, "processors", lastRuns)].map((runs) => quantile(runs.map(processorsOf), 0.75) ?? 0);
     const memoryGiB = Math.max(0, ...peaks) * memoryMargin;
     const processors = Math.max(...inUse);
-    const ms = expectedMs(run, store) ?? unknownMs;
+    // How long a `hold` took says nothing about an amount of work.
+    const ofHolds = run.work ? [] : store.lastOf(run, "timeOfHold", lastRuns).map(msOf);
+    const ms = Math.max(expectedMs(run, store) ?? unknownMs, quantile(ofHolds, 0.75) ?? 0);
     if (passed.length >= enoughRuns) return { processors, memoryGiB, ms };
     return {
       processors: Math.max(ordinaryPlace.processors, processors),
