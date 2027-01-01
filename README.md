@@ -36,6 +36,17 @@ What it will do besides: `kirokiu open` for the dashboard.
 - **Stopping it ends everything that the command started,** and so does the end of the command. Nothing stays behind in the background.
 - **Inside another run** (`KIROKIU_RUN` is set) **and on CI** (`CI` is set, and isn't `false` or `0`) it runs the command at once, without the service and without a log of its own.
 
+## Staying awake
+While something runs, the service asks the system not to go to sleep by itself, and takes that back within about 2 seconds after the last run ends. A `hold` that has its turn counts too, and what only waits doesn't. The screen may go off, and who closes the lid or chooses to sleep still gets that.
+
+- **With a battery below 20%, and not plugged in,** the computer may sleep. That is looked at every 30 seconds.
+- **Windows:** `powercfg /requests`, as an administrator, shows the request. On a laptop with Modern Standby that runs on battery, [Windows ends it](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest) 5 minutes after the time at which it would have gone to sleep. So plug it in for long runs.
+- **macOS:** `pmset -g assertions` shows it. It counts on battery too.
+- **Linux:** only where logind sends the computer to sleep (`IdleAction` in `logind.conf`), and `systemd-inhibit --list` shows it. **GNOME and KDE have an automatic suspend of their own, which doesn't heed this:** turn it off for long runs. KDE may leave the screen on meanwhile. Without logind, as in most containers, nothing is asked, and nothing else changes.
+- **If the system refuses,** runs go on all the same, and `service.log` says why. `kirokiu doctor` tries whether it works.
+- **`"keepAwake": false`** in `config.json` turns it off.
+- **If the computer slept during a run after all,** kirokiu doesn't learn from it how long such a run takes, nor how many processors it uses.
+
 ## Setting up a computer
 `kirokiu setup` shows each change exactly and asks before it makes it. Without a terminal to ask on it changes nothing, unless you give `--yes`.
 
@@ -47,7 +58,7 @@ Nothing else in these files changes, not even a space, and calling it again chan
 
 - **The rules and the hook are copies** in `~/.kirokiu/`, so don't edit them: the service renews them when it starts, and after an update the next run starts a new one.
 - **`kirokiu setup --undo`** takes back only what setup changed, also if you have edited the files since. To remove kirokiu: that first, then `kirokiu service stop`, `bun remove -g kirokiu`, and delete `~/.kirokiu/`.
-- **`kirokiu doctor`** checks Bun, `PATH`, the folder, the service, its port, the rules, the hook, the bridge and the `kirokiu.json` of the repo you are in. It says for each how to repair it, changes nothing, and ends with 1 if something is wrong.
+- **`kirokiu doctor`** checks Bun, `PATH`, the folder, the service, its port, whether the computer stays awake, the rules, the hook, the bridge and the `kirokiu.json` of the repo you are in. It says for each how to repair it, changes nothing, and ends with 1 if something is wrong.
 - **Subagents** get `CLAUDE.md` too, as Claude Code's documentation has it, but not those of the kinds Explore and Plan. The hook is there for them all.
 
 ## In a project
@@ -234,7 +245,8 @@ Everything that kirokiu keeps is in `~/.kirokiu/`, or in the folder that `KIROKI
   "memoryToSpareGiB": 2,
   "ordinaryPlace": { "processors": 4, "memoryGiB": 6 },
   "keepLogsDays": 14,
-  "bridge": false
+  "bridge": false,
+  "keepAwake": true
 }
 ```
 

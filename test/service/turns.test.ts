@@ -405,3 +405,57 @@ test("after several holds that let go at once, two heavy runs of their sort stil
     expect(heavy.map((runner) => runner.last().type)).toEqual(["granted", "waiting", "waiting"]);
   }
 });
+
+/** 3 runs of 10 minutes that passed, and then one more that takes this long by the clock. What is expected then. */
+function afterRun(sleepsFor: number, then: "wakes first" | "ends first") {
+  const desk = makeDesk();
+  for (let i = 0; i < 3; i++) addPast(desk.store, { project: "a game", name: "x", minutes: 10, processors: 2 });
+  desk.costs = learnedCosts(defaultConfig, desk.store);
+  desk.restart();
+  desk.turns.begin();
+  const run = makeRunner(desk, "x", 1, { project: "a game" });
+  run.connect();
+  const work = (minutes: number) => {
+    for (let i = 0; i < minutes * 30; i++) {
+      desk.time += 2_000;
+      desk.turns.schedule();
+    }
+  };
+  work(5);
+  desk.time += sleepsFor;
+  if (then === "wakes first") work(5);
+  desk.turns.use(run.id, { processors: 2, processorSeconds: 1200, memoryGiB: 1 });
+  run.end();
+  return desk.row("x");
+}
+
+test("a run during which the computer slept is marked, also if it ends before the service looks again", () => {
+  const hour = 3_600_000;
+  expect(afterRun(8 * hour, "wakes first")).toMatchObject({ state: "passed", slept: 1 });
+  expect(afterRun(8 * hour, "ends first")).toMatchObject({ state: "passed", slept: 1 });
+  expect(afterRun(0, "wakes first")).toMatchObject({ state: "passed", slept: 0 });
+  // The service was only busy.
+  expect(afterRun(50_000, "wakes first")).toMatchObject({ state: "passed", slept: 0 });
+});
+
+test("a run that starts or waits after the computer slept isn't marked", () => {
+  const desk = makeDesk();
+  const [a, b] = [makeRunner(desk, "a", 1, { kind: "alone" }), makeRunner(desk, "b", 2)];
+  a.connect();
+  desk.turns.begin();
+  b.connect();
+  desk.time += 3_600_000;
+  desk.turns.schedule();
+  a.end();
+  b.end();
+  expect([desk.row("a").slept, desk.row("b").slept]).toEqual([1, 0]);
+});
+
+test("a run during which the computer slept teaches its memory, and neither time nor processors", () => {
+  const { store } = makeDesk();
+  const cost = () => learnedCosts(defaultConfig, store)({ project: "a game", name: "test", work: null });
+  for (let i = 0; i < 3; i++) addPast(store, { minutes: 10, processors: 7 });
+  for (let i = 0; i < 10; i++) store.update(addPast(store, { minutes: 500, processors: 0.1, memoryGiB: 10 }).id, { slept: 1 });
+  const { processors, memoryGiB, ms } = cost();
+  expect({ processors, memoryGiB: Math.round(memoryGiB), ms }).toEqual({ processors: 7, memoryGiB: 11, ms: 600_000 });
+});

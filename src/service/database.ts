@@ -61,6 +61,7 @@ const migrations = [
     waiting INTEGER NOT NULL
   );
   `,
+  "ALTER TABLE runs ADD COLUMN slept INTEGER NOT NULL DEFAULT 0",
 ];
 
 export type RunState = "waiting" | "running" | "passed" | "failed" | "stopped" | "lost";
@@ -98,6 +99,8 @@ export interface RunRow {
   expectedProcessors: number;
   expectedMemoryGiB: number;
   expectedMs: number;
+  /** 1 if the computer slept while it ran. */
+  slept: number;
 }
 
 export interface NewRun {
@@ -147,6 +150,9 @@ const telling = {
   waiting: "TRUE",
 };
 
+/** These say something about how long a run took, which nobody knows if the computer slept meanwhile. */
+const byTime: readonly (keyof typeof telling)[] = ["processors", "allOfPassed", "time", "timeOfHold", "timeOfWork"];
+
 /** The whole computer at one moment. */
 export interface ComputerUse {
   /** Logical processors in use by all programs, on average since the last time. */
@@ -164,6 +170,8 @@ const keepMeasuresMs = 30 * day;
 
 export class Store {
   readonly #database: Database;
+  /** A reader may find the schema from before that was written down. */
+  #knowsSleep = true;
 
   /**
    * In a new database the runs are numbered from above `usedIds`. `read` changes nothing, not even an older schema,
@@ -175,7 +183,7 @@ export class Store {
     try {
       this.#database.run("PRAGMA busy_timeout = 2000");
       if (isReader) {
-        this.#version(path);
+        this.#knowsSleep = this.#version(path) >= 2;
         return;
       }
       // Before anything else is written: a newer one stays as it is.
@@ -271,7 +279,7 @@ export class Store {
     return this.#database
       .query(
         `SELECT * FROM runs WHERE project = ? AND name = ? AND startedAt IS NOT NULL AND endedAt IS NOT NULL
-         AND ${telling[which]} ORDER BY id DESC LIMIT ?`,
+         AND ${telling[which]} ${this.#knowsSleep && byTime.includes(which) ? "AND NOT slept" : ""} ORDER BY id DESC LIMIT ?`,
       )
       .all(project, name, most) as EndedRun[];
   }

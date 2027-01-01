@@ -13,6 +13,8 @@ export interface Config {
   keepLogsDays: number;
   /** Whether to take part in the older queue's lock files too. */
   bridge: boolean;
+  /** Whether the computer is kept from going to sleep by itself while something runs. */
+  keepAwake: boolean;
 }
 
 export const defaultConfig: Config = {
@@ -21,6 +23,7 @@ export const defaultConfig: Config = {
   ordinaryPlace: { processors: 4, memoryGiB: 6 },
   keepLogsDays: 14,
   bridge: false,
+  keepAwake: true,
 };
 
 interface Rule {
@@ -32,6 +35,7 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const yesOrNo: Rule = { expected: "true or false", ok: (value) => typeof value === "boolean" };
 const moreThanZero: Rule = { expected: "a number above 0", ok: (value) => isNumber(value) && value > 0 };
 
 type Rules<T> = { [K in keyof T]: T[K] extends object ? Rules<T[K]> : Rule };
@@ -44,7 +48,8 @@ const rules: Rules<Config> = {
   memoryToSpareGiB: { expected: "a number, 0 or more", ok: (value) => isNumber(value) && value >= 0 },
   ordinaryPlace: { processors: moreThanZero, memoryGiB: moreThanZero },
   keepLogsDays: moreThanZero,
-  bridge: { expected: "true or false", ok: (value) => typeof value === "boolean" },
+  bridge: yesOrNo,
+  keepAwake: yesOrNo,
 };
 
 /** The settings in `config.json`, and the defaults for those it leaves out. Every mistake is named at once. */

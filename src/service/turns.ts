@@ -46,6 +46,9 @@ interface Current {
 
 type Ask = Extract<RunnerMessage, { type: "ask" }>;
 
+/** It looks every 2 s. After a longer silence than this the computer slept, or was too busy to tell how long a run takes. */
+const sleptMs = 60_000;
+
 /** Each round has one place less to give, so this is never reached. But a service that hangs would stop everybody. */
 const mostRounds = 1_000;
 
@@ -55,10 +58,12 @@ export class Turns {
   #beginning = true;
   #stopped = false;
   #decision: Decision | null = null;
+  #lookedAt: number;
 
   /** Goes on with what the database knows. Nothing is granted until `begin`, so that runners can come back first. */
   constructor(world: World) {
     this.#world = world;
+    this.#lookedAt = world.now();
     for (const row of world.store.current()) this.#keep(row);
     this.check();
   }
@@ -142,6 +147,8 @@ export class Turns {
 
   /** Saying it twice changes nothing. */
   end(runner: Runner, id: RunId, { result, exitCode }: Ending): void {
+    // Right after waking this may come before the next look.
+    this.#noticeSleep();
     const run = this.#runs.get(id);
     if (run) {
       const state = run.row.state === "waiting" ? "stopped" : result;
@@ -193,6 +200,7 @@ export class Turns {
   /** Asks the scheduler and does what it says. */
   schedule(): void {
     if (this.#stopped) return;
+    this.#noticeSleep();
     const { bridge, log } = this.#world;
     const now = this.#world.now();
     bridge?.look([...this.#runs.values()].map(({ row }) => ownerOf(row)));
@@ -213,6 +221,14 @@ export class Turns {
       }
       return;
     }
+  }
+
+  /** Nothing runs while the computer sleeps, nor does this. What ran meanwhile took less time than the clock says. */
+  #noticeSleep(): void {
+    const now = this.#world.now();
+    const isLong = now - this.#lookedAt > sleptMs;
+    this.#lookedAt = now;
+    if (isLong) for (const { row } of this.#in("running")) this.#change(row, { slept: 1 });
   }
 
   #decide(now: number, computer: Computer): Decision {
