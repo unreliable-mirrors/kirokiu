@@ -8,7 +8,7 @@
 //   may be just about to delete it, and would delete ours.
 // - Nothing here throws. See `#fails` for what happens when the files can't be used.
 
-import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import type { Config } from "../config.ts";
@@ -359,12 +359,7 @@ export class Bridge {
     const now = this.#read(file);
     if (!now) return true;
     if (now.text !== seen.text || now.since !== seen.since) return false;
-    try {
-      unlinkSync(this.#path(file));
-    } catch (error) {
-      if (codeOf(error) !== "ENOENT") throw error;
-    }
-    return true;
+    return deleteOnly(this.#path(file), seen.text);
   }
 
   #read(file: number): Content | null {
@@ -424,6 +419,39 @@ export class Bridge {
 
   #isIgnored({ isBroken }: Content): boolean {
     return isBroken === true && this.#goesWithout;
+  }
+}
+
+/**
+ * Deletes the file if this is in it. Somebody may replace it at any moment, also just after it was read. So it is moved
+ * aside first, which only one can do, and if it turns out to be another one it is put back. Returns whether it is gone.
+ */
+export function deleteOnly(path: string, text: string): boolean {
+  const aside = `${path}.${process.pid}`;
+  try {
+    renameSync(path, aside);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return true;
+    throw error;
+  }
+  try {
+    if (readFileSync(aside, "utf8") === text) return true;
+    putBack(aside, path);
+    return false;
+  } finally {
+    unlinkSync(aside);
+  }
+}
+
+/** Never over a file that somebody has made since. */
+function putBack(aside: string, path: string): void {
+  try {
+    // The same file, so that whoever is still writing it goes on in it.
+    linkSync(aside, path);
+  } catch (error) {
+    if (codeOf(error) === "EEXIST") return;
+    // A disk without links.
+    writeFileSync(path, readFileSync(aside), { flag: "wx" });
   }
 }
 

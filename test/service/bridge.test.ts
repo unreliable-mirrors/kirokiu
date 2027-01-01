@@ -1,10 +1,10 @@
 // The bridge to the older queue, with a clock and processes that the test moves. `bridge-real.test.ts` has the races.
 
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { olderFolder, otherOlderFolder, placesFor, usualBridge } from "../../src/service/bridge.ts";
+import { deleteOnly, olderFolder, otherOlderFolder, placesFor, usualBridge } from "../../src/service/bridge.ts";
 import { olderInWords, olderTroubles, reasonInWords } from "../../src/words.ts";
 import { brokenRules, mayStart } from "../simulation/bridge-referee.ts";
 import { Random } from "../simulation/random.ts";
@@ -109,6 +109,18 @@ test("a process id counts also if more stands behind it on its line, as some old
   expect(desk.older.read("slot-1")?.text).toBe("77 some tests\n");
   expect(run.state).toBe("waiting");
   expect(desk.turns.view().older!.holders).toMatchObject([{ pid: 77, label: "some tests" }]);
+});
+
+test("a file that somebody replaced just before it is deleted stays as it is", () => {
+  using desk = new BridgeDesk(1);
+  const path = join(desk.folder, "slot-1.lock");
+  desk.write("slot-1", "4242\nfaster\n");
+  const { mtimeMs } = statSync(path);
+  expect(deleteOnly(path, "4141\ndead\n")).toBe(false);
+  expect([readFileSync(path, "utf8"), statSync(path).mtimeMs]).toEqual(["4242\nfaster\n", mtimeMs]);
+  expect(deleteOnly(path, "4242\nfaster\n")).toBe(true);
+  expect(deleteOnly(path, "4242\nfaster\n")).toBe(true);
+  expect(readdirSync(desk.folder)).toEqual([]);
 });
 
 test("a file without a process id counts as taken for 10 s after its last change, and then as free", () => {
