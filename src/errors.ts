@@ -2,9 +2,13 @@
 export const exitCodes = {
   failed: 1,
   usage: 64,
+  /** There is no run with this number. */
+  noRun: 66,
   noService: 69,
   /** The system refused something without which a command couldn't be ended for sure. */
   system: 71,
+  /** For `wait`: the run ended without an exit code, and nobody knows whether it would have passed. */
+  noResult: 75,
   config: 78,
   /** These two as shells have them. */
   cannotStart: 126,

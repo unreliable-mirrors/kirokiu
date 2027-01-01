@@ -307,6 +307,37 @@ test("what a lost run left behind is ended before its turn is freed, but never f
   expect(new Set(desk.cleaned)).toEqual(new Set([1]));
 });
 
+test("any run can be asked for, whatever became of it", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const [a, b, c] = [1, 2, 3].map((pid) => makeRunner(desk, `run ${pid}`, pid, { hold: pid === 2 })) as [Runs, Runs, Runs];
+  for (const runner of [a, b, c]) runner.connect();
+  const runner = (pid: number) => ({ pid, started: "then" });
+  expect(desk.turns.one(1)).toMatchObject({ state: "running", id: 1, hold: false, startedAt: desk.time, runner: runner(1) });
+  expect(desk.turns.one(3)).toMatchObject({ state: "waiting", place: 1, reasons: [{ type: "processors" }] });
+  desk.time += 5_000;
+  a.end("failed", 300);
+  desk.gone.add(2);
+  b.disconnect();
+  // Also by the next service.
+  desk.restart();
+  expect(desk.turns.one(1)).toMatchObject({ state: "failed", exitCode: 300, endedAt: desk.time, runner: runner(1) });
+  expect(desk.turns.one(2)).toMatchObject({ state: "lost", exitCode: null, hold: true });
+  expect(desk.turns.one(4)).toBeNull();
+});
+
+test("a run is expected to end as the scheduler reckons it", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  makeRunner(desk, "a", 1).connect();
+  const beganAt = desk.time;
+  const expectedMs = 10 * 60_000;
+  const [run] = desk.turns.view().running;
+  expect(run!.expectedEnd).toBe(beganAt + expectedMs);
+  desk.time += 2 * expectedMs;
+  expect(desk.turns.view().running[0]!.expectedEnd).toBe(desk.time + expectedMs / 2);
+});
+
 test("what a run uses is kept with it, with the highest memory", () => {
   const desk = makeDesk();
   desk.turns.begin();
@@ -318,6 +349,33 @@ test("what a run uses is kept with it, with the highest memory", () => {
   }
   expect(desk.row("a")).toMatchObject({ peakMemoryGiB: 5, processorSeconds: 6 });
   expect(desk.turns.view().running[0]).toMatchObject({ processors: 1.5, memoryGiB: 1 });
+});
+
+test("a peak between two reports is kept too", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const runner = makeRunner(desk, "run", 1);
+  runner.connect();
+  desk.turns.use(runner.id, { processors: 1, memoryGiB: 1, peakMemoryGiB: 5, processorSeconds: 2 });
+  desk.turns.use(runner.id, { processors: 1, memoryGiB: 0, peakMemoryGiB: 4, processorSeconds: 3 });
+  runner.end();
+  expect(desk.row("run")).toMatchObject({ peakMemoryGiB: 5, processorSeconds: 3, state: "passed" });
+});
+
+test("when a run ends, those of its sort that wait are expected anew, and no others", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const runs = ["same", "same", "same", "same", "other"].map((name, i) => {
+    const runner = makeRunner(desk, `run ${i}`, i + 1, { name });
+    runner.connect();
+    return runner;
+  });
+  expect(runs.map((runner) => runner.last().type)).toEqual(["granted", "granted", "waiting", "waiting", "waiting"]);
+  desk.costs = () => ({ processors: 2, memoryGiB: 1, ms: 60_000 });
+  runs[0]!.end();
+  // The one that runs keeps its 4 processors, and beside it two of 2 fit now.
+  expect(runs.slice(1).map((runner) => runner.last().type)).toEqual(["granted", "granted", "granted", "waiting"]);
+  expect([1, 2, 3, 4].map((i) => desk.row(`run ${i}`).expectedProcessors)).toEqual([4, 2, 2, 4]);
 });
 
 test("a runner hears only what is new", () => {

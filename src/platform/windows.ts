@@ -9,6 +9,7 @@ const open = () =>
     QueryFullProcessImageNameW: { args: ["i64", "u32", "ptr", "ptr"], returns: "i32" },
     CloseHandle: { args: ["i64"], returns: "i32" },
     GetProcessTimes: { args: ["i64", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+    K32GetProcessMemoryInfo: { args: ["i64", "ptr", "u32"], returns: "i32" },
     GetExitCodeProcess: { args: ["i64", "ptr"], returns: "i32" },
     GetCurrentProcess: { args: [], returns: "i64" },
     IsProcessInJob: { args: ["i64", "i64", "ptr"], returns: "i32" },
@@ -24,6 +25,13 @@ const open = () =>
       returns: "i32",
     },
   }).symbols;
+
+const openNt = () =>
+  dlopen("ntdll.dll", {
+    NtQueryInformationProcess: { args: ["i64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
+  }).symbols;
+let openedNt: ReturnType<typeof openNt> | undefined;
+export const ntdll = () => (openedNt ??= openNt());
 
 let opened: ReturnType<typeof open> | undefined;
 export const kernel32 = () => (opened ??= open());

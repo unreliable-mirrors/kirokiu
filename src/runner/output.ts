@@ -50,7 +50,7 @@ export class Output {
 }
 
 /** False if nobody can take it. */
-async function writeAll(file: number, bytes: Uint8Array): Promise<boolean> {
+export async function writeAll(file: number, bytes: Uint8Array): Promise<boolean> {
   for (let done = 0; done < bytes.length; ) {
     try {
       done += await writeSome(file, bytes, done);

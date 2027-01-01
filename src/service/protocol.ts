@@ -22,6 +22,8 @@ export const paths = {
   hello: "/hello",
   /** GET: `QueueView`. */
   queue: "/queue",
+  /** GET, with `?id=<id>`: `RunAnswer`. */
+  run: "/run",
   /** POST: the service ends. Runs go on. */
   stop: "/stop",
   /** The WebSocket of a runner. */
@@ -89,6 +91,8 @@ export interface Use {
   /** Logical processors in use, on average since the last report. */
   processors: number;
   memoryGiB: number;
+  /** The most at once since the run began. Older runners don't tell it. */
+  peakMemoryGiB?: number;
   /** Processor time since the run began. */
   processorSeconds: number;
 }
@@ -147,10 +151,14 @@ interface RunView {
   kind: Kind;
   askedAt: number;
   expected: Cost;
+  /** It is a `hold`: it has no output here, and nobody but its caller can end its work. */
+  hold: boolean;
 }
 
 export interface RunningView extends RunView {
   startedAt: number;
+  /** As the scheduler reckons: one that is late is expected to need more. */
+  expectedEnd: number;
   /** In use now. Null until it is measured. */
   processors: number | null;
   memoryGiB: number | null;
@@ -193,11 +201,38 @@ export interface OlderHolder {
   since: number;
 }
 
+/** `lost`: its runner was gone without a word. */
+export type EndState = "passed" | "failed" | "stopped" | "lost";
+
+export interface EndedView extends RunView {
+  /** Null if it never had its turn. */
+  startedAt: number | null;
+  endedAt: number;
+  /** As the runner told it. Null if it told none, as for one that is lost. */
+  exitCode: number | null;
+}
+
+/** One run, whatever became of it. */
+export type OneRun = (
+  | ({ state: "waiting" } & WaitingView)
+  | ({ state: "running" } & RunningView)
+  | ({ state: EndState } & EndedView)
+) & {
+  /** Once it is gone, nothing is added to the log any more. */
+  runner: ProcessId;
+};
+
+export interface RunAnswer {
+  /** Null if there never was such a run. */
+  run: OneRun | null;
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown) => typeof value === "string";
 const isAmount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isWhole = (value: unknown) => isAmount(value) && Number.isSafeInteger(value);
+const mayBeMissing = (rule: (value: unknown) => boolean) => (value: unknown) => value === undefined || rule(value);
 const orNull = (rule: (value: unknown) => boolean) => (value: unknown) => value === null || rule(value);
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value);
 const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
@@ -227,7 +262,7 @@ const shapes: Record<RunnerMessage["type"], (value: unknown) => boolean> = {
     id: orNull((value) => isWhole(value) && value !== 0),
     grantedAt: orNull(isWhole),
   }),
-  use: has({ processors: isAmount, memoryGiB: isAmount, processorSeconds: isAmount }),
+  use: has({ processors: isAmount, memoryGiB: isAmount, processorSeconds: isAmount, peakMemoryGiB: mayBeMissing(isAmount) }),
   end: has({
     result: oneOf("passed", "failed", "stopped"),
     exitCode: orNull((value) => typeof value === "number" && Number.isSafeInteger(value)),

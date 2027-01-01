@@ -63,6 +63,7 @@ const upgrade = {
 const requests = [
   ["GET", paths.status, {}],
   ["GET", paths.queue, {}],
+  ["GET", `${paths.run}?id=1`, {}],
   ["POST", paths.stop, {}],
   ["GET", paths.runner, upgrade],
 ] as const;
@@ -74,27 +75,33 @@ async function statuses(change: Record<string, string>): Promise<number[]> {
 }
 
 test("requests and WebSockets with the token, this host and no other origin are answered", async () => {
-  expect(await statuses({})).toEqual([200, 200, 200, 101]);
-  expect(await statuses({ Origin: `http://127.0.0.1:${port}` })).toEqual([200, 200, 200, 101]);
+  expect(await statuses({})).toEqual([200, 200, 200, 200, 101]);
+  expect(await statuses({ Origin: `http://127.0.0.1:${port}` })).toEqual([200, 200, 200, 200, 101]);
   expect(ends).toHaveLength(2);
 });
 
 test("requests and WebSockets without the token, or with a wrong one, are refused", async () => {
   for (const authorization of ["", "Bearer", `Bearer ${"b".repeat(64)}`, `Bearer ${token}a`, `Bearer ${token.slice(1)}`, token]) {
-    expect(await statuses({ Authorization: authorization })).toEqual([401, 401, 401, 401]);
+    expect(await statuses({ Authorization: authorization })).toEqual([401, 401, 401, 401, 401]);
   }
   expect(await send("GET", `${paths.status}?token=${token}`, { Host: right.Host })).toBe(401);
 });
 
+test("what isn't the number of a run is a mistake, and not a run that doesn't exist", async () => {
+  for (const id of ["", "?id=", "?id=0", "?id=-1", "?id=1.5", "?id=x"]) {
+    expect(await send("GET", `${paths.run}${id}`, right)).toBe(400);
+  }
+});
+
 test("requests and WebSockets for another host are refused, even with the token", async () => {
   for (const host of ["evil.example", `evil.example:${port}`, `localhost:${port}`, "127.0.0.1", `127.0.0.1:${port + 1}`]) {
-    expect(await statuses({ Host: host })).toEqual([403, 403, 403, 403]);
+    expect(await statuses({ Host: host })).toEqual([403, 403, 403, 403, 403]);
   }
 });
 
 test("requests and WebSockets from another origin are refused, even with the token", async () => {
   for (const origin of ["http://evil.example", "null", `https://127.0.0.1:${port}`, `http://127.0.0.1:${port + 1}`]) {
-    expect(await statuses({ Origin: origin })).toEqual([403, 403, 403, 403]);
+    expect(await statuses({ Origin: origin })).toEqual([403, 403, 403, 403, 403]);
   }
 });
 

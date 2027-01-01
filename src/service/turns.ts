@@ -8,12 +8,12 @@
 
 import type { Config } from "../config.ts";
 import type { ProcessId } from "../platform/process.ts";
-import { schedule } from "../scheduler/schedule.ts";
+import { expectedEnd, schedule } from "../scheduler/schedule.ts";
 import type { Computer, Decision, Reservation, RunId, Start } from "../scheduler/types.ts";
 import type { Bridge, Owner } from "./bridge.ts";
 import type { Costs } from "./costs.ts";
 import type { RunRow, Store } from "./database.ts";
-import type { Ending, QueueView, RunnerMessage, ServiceMessage, Use } from "./protocol.ts";
+import type { Ending, EndState, OneRun, QueueView, RunnerMessage, ServiceMessage, Use } from "./protocol.ts";
 
 /** The connection of a runner. */
 export interface Runner {
@@ -133,7 +133,7 @@ export class Turns {
     this.#world.store.together(() => {
       this.#change(run.row, {
         processorSeconds: use.processorSeconds,
-        peakMemoryGiB: Math.max(use.memoryGiB, run.row.peakMemoryGiB ?? 0),
+        peakMemoryGiB: Math.max(use.memoryGiB, use.peakMemoryGiB ?? 0, run.row.peakMemoryGiB ?? 0),
       });
       this.#world.store.addSample(id, this.#world.now(), use);
     });
@@ -151,7 +151,18 @@ export class Turns {
       this.#world.bridge?.release(processOf(run.row));
     }
     runner.send({ type: "ended", id });
-    if (run) this.schedule();
+    if (!run) return;
+    this.#expectAnew(run.row);
+    this.schedule();
+  }
+
+  /** Those of the same sort that still wait count as what is known by now. One that runs keeps what it was granted. */
+  #expectAnew({ project, name }: RunRow): void {
+    for (const { row } of this.#in("waiting")) {
+      if (row.project !== project || row.name !== name) continue;
+      const { processors, memoryGiB, ms } = this.#world.costs(row);
+      this.#change(row, { expectedProcessors: processors, expectedMemoryGiB: memoryGiB, expectedMs: ms });
+    }
   }
 
   /** The connection closed. The run keeps its turn or its place for as long as its runner lives. */
@@ -269,6 +280,7 @@ export class Turns {
         .map(({ row, use }) => ({
           ...viewOf(row),
           startedAt: row.startedAt!,
+          expectedEnd: expectedEnd({ startedAt: row.startedAt!, expected: expected(row) }, this.#world.now()),
           processors: use?.processors ?? null,
           memoryGiB: use?.memoryGiB ?? null,
         }))
@@ -276,6 +288,20 @@ export class Turns {
       waiting: waiting.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || a.id - b.id),
       ...(this.#world.bridge && { older: this.#world.bridge.view() }),
     };
+  }
+
+  /** Any run that there ever was, or null. */
+  one(id: RunId): OneRun | null {
+    const row = this.#runs.get(id)?.row ?? this.#world.store.get(id);
+    if (!row) return null;
+    const runner = { pid: row.pid, started: row.processStarted };
+    const { waiting, running } = this.view();
+    const waits = waiting.find((run) => run.id === id);
+    if (waits) return { state: "waiting", ...waits, runner };
+    const runs = running.find((run) => run.id === id);
+    if (runs) return { state: "running", ...runs, runner };
+    const { startedAt, endedAt, exitCode } = row;
+    return { state: row.state as EndState, ...viewOf(row), startedAt, endedAt: endedAt!, exitCode, runner };
   }
 
   #keep(row: RunRow): Current {
@@ -329,4 +355,5 @@ const viewOf = (row: RunRow) => ({
   kind: row.kind,
   askedAt: row.askedAt,
   expected: expected(row),
+  hold: row.hold === 1,
 });

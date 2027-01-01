@@ -31,7 +31,7 @@ export function endLeftovers(run: number, home: string): boolean {
   return false;
 }
 
-function belongsTo(pid: number, run: number, home: string): boolean {
+export function belongsTo(pid: number, run: number, home: string): boolean {
   const environment = environmentOf(pid);
   const valueOf = (name: string) => environment.find((each) => each.startsWith(`${name}=`))?.slice(name.length + 1);
   if (valueOf("KIROKIU_RUN") !== String(run)) return false;

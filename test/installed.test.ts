@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { lives } from "../src/platform/process.ts";
 import { awkwardArguments, checkInstalled } from "./installed.ts";
-import { until, World } from "./service/world.ts";
+import type { RunRow } from "../src/service/database.ts";
+import { outcome, until, World } from "./service/world.ts";
 
 // Packs this folder and installs it "globally" into a temporary folder, with the shims that Bun makes there.
 const folder = mkdtempSync(join(tmpdir(), "kirokiu-install-"));
@@ -128,4 +129,139 @@ describe("the launcher of examples/, as a project calls it", () => {
       await until("its end", () => !lives(child));
     }, 30_000);
   }
+});
+
+/** Whether all that has its outputs is gone soon: they close only then. */
+const isGone = (child: ReturnType<World["spawn"]>) =>
+  Promise.race([outcome(child).then(() => true), Bun.sleep(10_000).then(() => false)]);
+
+test("ending the installed tail or wait by force leaves nothing behind that goes on looking", async () => {
+  await using world = await World.open();
+  await world.readyService();
+  const own = { ...env, KIROKIU_HOME: world.home };
+  world.spawn([bin, "run", "x", "--", process.execPath, join(import.meta.dir, "runner/child.ts"), "lines", "1"], own);
+  await until("the run", () => world.children().lines);
+  for (const command of ["tail", "wait"]) {
+    const looks = world.spawn([bin, command, "1"], own);
+    await Bun.sleep(1_000);
+    expect(looks.exitCode).toBeNull();
+    looks.kill("SIGKILL");
+    expect(await isGone(looks)).toBe(true);
+  }
+}, 40_000);
+
+test.if(process.platform === "win32")("ending kirokiu.exe while Bun is still starting ends it too, and nothing is run", async () => {
+  await using world = await World.open();
+  await world.readyService();
+  // Before the first line of kirokiu.
+  writeFileSync(join(world.home, "early.ts"), `process.kill(process.ppid, "SIGKILL");\nawait Bun.sleep(300);\nawait Bun.write("killed", "");\n`);
+  const own = { ...env, KIROKIU_HOME: world.home, BUN_OPTIONS: "--preload=./early.ts" };
+  world.spawn([bin, "hold", "first"], { ...env, KIROKIU_HOME: world.home });
+  await until("the first", () => world.rows()[0]?.state === "running");
+  for (const words of [["run", "x", "--", "cmd", "/d", "/c", "mkdir started"], ["wait", "1"]]) {
+    // Through a cmd that ends with it, so that Windows forgets kirokiu.exe altogether.
+    expect(await isGone(world.spawn(["cmd", "/d", "/c", bin, ...words], own, world.home))).toBe(true);
+    expect(existsSync(join(world.home, "killed"))).toBe(true);
+    rmSync(join(world.home, "killed"));
+  }
+  expect(existsSync(join(world.home, "started"))).toBe(false);
+  expect(world.rows()).toHaveLength(1);
+}, 40_000);
+
+describe.concurrent("the installed hold", () => {
+  const caller = (world: World) => {
+    const words = [process.execPath, join(import.meta.dir, "runner/child.ts"), "caller", "pipe", bin, "hold", "x"];
+    return world.spawn(words, { ...env, KIROKIU_HOME: world.home });
+  };
+  const processOf = ({ pid, processStarted: started }: RunRow) => ({ pid, started });
+
+  test("ends with a caller that is killed by force once it has the turn, and the turn is free", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const script = caller(world);
+    const [run] = await until("the turn", () => world.rows()[0]?.state === "running" && world.rows());
+    await until("the work", () => world.children().work);
+    script.kill("SIGKILL");
+    await until("its end", () => !lives(processOf(run!)));
+    await until("the free turn", () => world.rows()[0]!.state !== "running");
+    expect(lives(world.children().work!)).toBe(true);
+  }, 30_000);
+
+  test("ends with a caller that is killed by force while it waits, and never gets a turn", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const first = world.spawn([bin, "hold", "first", "--alone"], { ...env, KIROKIU_HOME: world.home });
+    await until("the first", () => world.rows()[0]?.state === "running");
+    const script = caller(world);
+    const run = await until("the second", () => world.rows()[1]);
+    script.kill("SIGKILL");
+    await until("its end", () => !lives(processOf(run)));
+    await until("the free place", () => world.rows()[1]!.state !== "waiting");
+    first.stdin.end();
+    expect(await first.exited).toBe(0);
+    expect(world.rows()[1]!.startedAt).toBeNull();
+  }, 30_000);
+
+  test("ends when it is ended by force itself, also where it is a program that starts Bun", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    // Its input stays open: this test has the other end.
+    const words = [process.execPath, join(import.meta.dir, "runner/child.ts"), "outer", bin, "hold", "x"];
+    world.spawn(words, { ...env, KIROKIU_HOME: world.home });
+    const [run] = await until("the turn", () => world.rows()[0]?.state === "running" && world.rows());
+    process.kill((await until("its id", () => world.children().inner)).pid, "SIGKILL");
+    await until("its end", () => !lives(processOf(run!)));
+    await until("the free turn", () => world.rows()[0]!.state !== "running");
+  }, 30_000);
+
+  test("lets several scripts wait and one lead, as the README shows", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const readme = await Bun.file(join(import.meta.dir, "../README.md")).text();
+    const [, example] = readme.match(/```ts\n(\/\/ bun gather\.ts <branch>\n[\s\S]*?)```/)!;
+    const project = join(world.home, "project");
+    mkdirSync(project);
+    writeFileSync(join(project, "gather.ts"), example!);
+    writeFileSync(join(project, "package.json"), JSON.stringify({ scripts: { "test:together": "bun together.ts" } }));
+    // Fails if it is told to, and a run of kirokiu inside doesn't wait.
+    writeFileSync(
+      join(project, "together.ts"),
+      `import { appendFileSync, existsSync } from "node:fs";
+const inner = Bun.spawnSync(["kirokiu", "run", "inner", "--alone", "--", "bun", "--version"]).exitCode;
+appendFileSync("tested", JSON.stringify({ id: process.env.KIROKIU_RUN, inner, branches: process.argv.slice(2).sort() }) + "\\n");
+process.exit(existsSync("broken") ? 4 : 0);\n`,
+    );
+    const path = [join(folder, "bin"), dirname(process.execPath), process.env.PATH].join(delimiter);
+    const branches = ["one", "topic/two", "three"];
+
+    const hold = async (name: string) => {
+      const before = world.rows().length;
+      const hold = world.spawn([bin, "hold", name], { ...env, KIROKIU_HOME: world.home });
+      await until(name, () => world.rows()[before]?.state === "running");
+      return hold;
+    };
+    // There is room for two, and this leaves it for one.
+    await hold("beside");
+
+    /** Lets all of them wait behind somebody else, and returns how they end. */
+    const gather = async () => {
+      const first = await hold("first");
+      const before = world.rows().length;
+      const scripts = branches.map((branch) =>
+        outcome(world.spawn([process.execPath, "gather.ts", branch], { ...env, KIROKIU_HOME: world.home, PATH: path }, project)),
+      );
+      await until("all to wait", () => world.rows().length === before + branches.length);
+      first.stdin.end();
+      return (await Promise.all(scripts)).map(({ exitCode }) => exitCode).sort();
+    };
+    const tested = () => readFileSync(join(project, "tested"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+
+    expect(await gather()).toEqual([0, 0, 0]);
+    expect(tested()).toMatchObject([{ inner: 0, branches: [...branches].sort() }]);
+    expect(world.rows()[Number(tested()[0].id) - 1]).toMatchObject({ name: "gathered tests", state: "passed" });
+
+    writeFileSync(join(project, "broken"), "");
+    expect(await gather()).toEqual([1, 1, 4]);
+    expect(tested()).toHaveLength(2);
+  }, 60_000);
 });

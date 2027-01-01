@@ -12,6 +12,7 @@ import {
   readRunnerMessage,
   type Hello,
   type QueueView,
+  type RunAnswer,
   type RunnerMessage,
   type ServiceMessage,
   type ServiceStatus,
@@ -103,11 +104,17 @@ async function answer(desk: Desk, request: Request, server: Server<Connection>):
   const refused = refusal(desk, request);
   if (refused) return refused;
 
-  switch (`${request.method} ${new URL(request.url).pathname}`) {
+  const { pathname, searchParams } = new URL(request.url);
+  switch (`${request.method} ${pathname}`) {
     case `GET ${paths.status}`:
       return Response.json(desk.status());
     case `GET ${paths.queue}`:
       return Response.json(desk.turns.view() satisfies QueueView);
+    case `GET ${paths.run}`: {
+      const id = Number(searchParams.get("id"));
+      if (!Number.isSafeInteger(id) || id <= 0) return new Response("Not the number of a run\n", { status: 400 });
+      return Response.json({ run: desk.turns.one(id) } satisfies RunAnswer);
+    }
     case `POST ${paths.hello}`: {
       const hello = readHello(await request.text());
       if (!hello) return new Response("Not a hello\n", { status: 400 });

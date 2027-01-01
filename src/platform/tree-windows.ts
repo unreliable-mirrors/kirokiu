@@ -3,8 +3,10 @@
 
 import { ptr } from "bun:ffi";
 import { exitCodes, KirokiuError } from "../errors.ts";
+import { JobMeter } from "./job-meter.ts";
 import { refused } from "./program.ts";
 import { graceMs, type Start, type Started, type Tree } from "./tree.ts";
+import type { TreeUse } from "./tree-use.ts";
 import { kernel32 } from "./windows.ts";
 
 const endsAll = 0x2000;
@@ -13,6 +15,7 @@ const allowsBreakaway = 0x800;
 export class TreeOnWindows implements Tree {
   /** Never closed: that would end this process too. */
   #job: bigint | null = null;
+  #meter: JobMeter | null = null;
   #exitCode: Promise<number> | null = null;
 
   start({ program, env, output }: Start): Started {
@@ -48,6 +51,10 @@ export class TreeOnWindows implements Tree {
     while (this.#endOthers() > 0 && Date.now() < giveUpAt) await Bun.sleep(5);
   }
 
+  use(): TreeUse {
+    return this.#meter!.look();
+  }
+
   async aroundStart(start: () => Promise<void>): Promise<void> {
     const job = this.#job;
     if (job === null) return start();
@@ -69,6 +76,7 @@ export class TreeOnWindows implements Tree {
       );
     }
     this.#job = job;
+    this.#meter = new JobMeter(job, "this-process");
   }
 
   /** Returns how many were still there. */
