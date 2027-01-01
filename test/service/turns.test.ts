@@ -363,6 +363,90 @@ test("a peak between two reports is kept too", () => {
   expect(desk.row("run")).toMatchObject({ peakMemoryGiB: 5, processorSeconds: 3, state: "passed" });
 });
 
+/** A long one that is expected to use 4 of the 8 processors, and what it then reports, every 2 s for as long as it is told. */
+function makeGreedy() {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const greedy = makeRunner(desk, "greedy", 1);
+  greedy.connect();
+  const uses = (processors: number, seconds: number) => {
+    for (let second = 0; second < seconds; second += 2) {
+      desk.time += 2_000;
+      desk.turns.use(greedy.id, { processors, memoryGiB: 1, processorSeconds: 1 });
+      desk.turns.schedule();
+    }
+  };
+  let pid = 1;
+  /** Another one that is expected to use 4 comes, and gives up at once if it has to wait. */
+  const another = () => {
+    const runner = makeRunner(desk, `another ${++pid}`, pid);
+    runner.connect();
+    const heard = runner.last();
+    runner.end("stopped", null);
+    return heard;
+  };
+  const noRoom = { type: "waiting", reasons: [{ type: "processors", needs: 4 }] };
+  return { desk, greedy, uses, another, noRoom };
+}
+
+test("a run that uses far more than expected for a minute keeps others from starting, until it uses less again", () => {
+  const { uses, another, noRoom, desk } = makeGreedy();
+  uses(8, 60);
+  expect(another()).toMatchObject(noRoom);
+  // What the scheduler counts isn't what is learned or shown as expected.
+  expect(desk.turns.view().running[0]!.expected.processors).toBe(4);
+  uses(4, 10);
+  expect(another()).toMatchObject(noRoom);
+  uses(4, 60);
+  expect(another().type).toBe("granted");
+});
+
+test("a short peak holds nobody up, and a quiet minute lets nobody else in", () => {
+  const { uses, another, noRoom } = makeGreedy();
+  uses(3, 60);
+  for (let i = 0; i < 5; i++) {
+    uses(8, 8);
+    expect(another().type).toBe("granted");
+    uses(3, 60);
+  }
+  const quiet = makeGreedy();
+  const beside = makeRunner(quiet.desk, "beside", 99);
+  beside.connect();
+  quiet.uses(0, 60);
+  expect(another().type).toBe("granted");
+  expect(quiet.another()).toMatchObject(noRoom);
+});
+
+test("a run whose use isn't known counts as expected: after its runner was away, and after a restart of the service", () => {
+  const { desk, greedy, uses, another, noRoom } = makeGreedy();
+  uses(8, 60);
+  greedy.disconnect();
+  expect(another().type).toBe("granted");
+  greedy.connect();
+  expect(another().type).toBe("granted");
+  // The time that it was away isn't taken for one in which it used as much as at the first report.
+  desk.time += 300_000;
+  uses(8, 2);
+  expect(another().type).toBe("granted");
+  uses(8, 60);
+  expect(another()).toMatchObject(noRoom);
+  desk.restart();
+  greedy.connect();
+  desk.turns.begin();
+  expect(another().type).toBe("granted");
+});
+
+test("with nothing else running, a run that is expected to need everything starts once the greedy one has ended", () => {
+  const { desk, greedy, uses } = makeGreedy();
+  uses(8, 60);
+  desk.costs = () => ({ processors: 20, memoryGiB: 1, ms: 60_000 });
+  const big = makeRunner(desk, "big", 50);
+  big.connect();
+  expect(big.last()).toMatchObject({ type: "waiting", reasons: [{ type: "processors", needs: 20 }] });
+  greedy.end();
+  expect(big.last().type).toBe("granted");
+});
+
 test("when a run ends, those of its sort that wait are expected anew, and no others", () => {
   const desk = makeDesk();
   desk.turns.begin();

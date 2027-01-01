@@ -45,6 +45,15 @@ test("an empty queue says that it is empty, and a service that has just started 
   expect(queueInWords(view({ beginning: true }))).toMatch(/^The service has just started: .*\nNothing runs, and nothing waits\.\n$/);
 });
 
+test("the processors that are left are never told as enough, or as fewer than none", () => {
+  const why = (needs: number, left: number) =>
+    queueAsJson(view({ waiting: [{ ...waits, reasons: [{ type: "processors", needs, left }] }] })).waiting[0]!.reasons[0]!.text;
+  expect(why(4, 3.97)).toBe("it needs 4 processors, and 3.9 are left");
+  expect(why(3.94, 3.91)).toBe("it needs 4 processors, and 3.9 are left");
+  expect(why(2, 0)).toBe("it needs 2 processors, and 0 are left");
+  expect(why(1.1 * 3, 0.1 * 3)).toBe("it needs 3.3 processors, and 0.3 are left");
+});
+
 const older = {
   folder: "/tmp/older",
   places: 2,

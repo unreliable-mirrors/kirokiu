@@ -153,7 +153,7 @@ On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu
 - **Times** are milliseconds since 1970, and `ms` is a duration.
 - **`beginning`:** the service has just started. Nobody new goes for a few seconds.
 - **`kind`** is `ordinary`, `long` or `alone`. A `hold` has no `command`, as kirokiu doesn't know what its caller does.
-- **`processors` and `memoryGiB` of a run** are what it uses now, and null until that is measured. In `expected` they are what is kept for it.
+- **`processors` and `memoryGiB` of a run** are what it uses now, and null until that is measured. In `expected` they are what is kept for it, unless it uses far more.
 - **`place`** is null while a run finds its way back after a restart of the service, and `expectedStart` while it isn't known.
 - **`reasons`:** `type` is one of `paused`, `beginning`, `low-memory`, `alone-runs`, `wants-alone`, `processors`, `memory`, `long-room`, `reserved`, `places`, `first-place`, `older-wants-alone`, `alone-gathers` and `older-files`. More may come. `text` is for people, and may change.
 - **`older`** is [the older queue](#the-older-queue), and null while `bridge` is off. `holders` are those that have one of its places and aren't runs of kirokiu. `place` is null for one that wants them all. `troubles` are sentences for people.
@@ -242,6 +242,8 @@ Failed runs count for memory and processors, and runs that were stopped only for
 - **One that let go at once doesn't count,** which is one that took less than 10 seconds, and less than 10 seconds of one processor.
 - **The others count** for memory and processors, and for the time with what three out of four of the last 10 stayed under. That time isn't used for a run with `--work`.
 - **A sort that is only ever held** is never expected to need less than 4 processors, 6 GiB and 10 minutes.
+
+A run that goes on using more than 1.5 times the processors expected of it, or any more memory, counts for what it uses. So others wait until there is room, and nothing that runs is stopped or slowed down.
 
 On Windows the peak is exact; on macOS and Linux one that lasts less than 2 seconds may be missed. Measuring takes less than 1% of one processor.
 

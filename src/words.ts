@@ -18,7 +18,8 @@ export function reasonInWords(reason: Reason): string {
     case "wants-alone":
       return `it wants the computer for itself, and ${reason.running === 1 ? "another run goes" : `${reason.running} others go`} on`;
     case "processors":
-      return `it needs ${amount(reason.needs)} processors, and ${amount(reason.left)} are left`;
+      // Measured ones are rarely whole: nobody is to read that 4 are needed, and 4 are left.
+      return `it needs ${amount(reason.needs, Math.ceil)} processors, and ${amount(reason.left, Math.floor)} are left`;
     case "memory":
       return `it needs ${amount(reason.needsGiB)} GiB of memory, and ${amount(reason.leftGiB)} are left`;
     case "long-room":
@@ -103,4 +104,4 @@ export function duration(ms: number): string {
 }
 
 /** One digit after the point, if it says anything. */
-const amount = (value: number) => String(Math.round(value * 10) / 10);
+const amount = (value: number, round = Math.round) => String(round(Number((value * 10).toFixed(3))) / 10);

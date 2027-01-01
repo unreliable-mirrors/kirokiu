@@ -36,6 +36,13 @@ function anything(seed: number): { machine: Machine; plans: Plan[] } {
         ms: Math.ceil(expected.ms * random.factor(0.7)),
       },
       ...(random.chance(0.05) && { moved: at + Math.round(random.gap(minutes(10))) }),
+      // What it uses goes up and down, from nearly nothing to far more than expected.
+      ...(random.chance(0.5) && {
+        swing: {
+          everyMs: Math.ceil(minutes(random.between(0.5, 15))),
+          factors: Array.from({ length: 5 }, () => random.between(0.05, 4)),
+        },
+      }),
     };
   });
   return { machine, plans };

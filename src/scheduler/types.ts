@@ -35,6 +35,8 @@ export interface RunningRun {
   startedAt: number;
   /** In use now by its whole process tree. 0 until it is measured: then all it may need is kept for it. */
   memoryGiB: number;
+  /** What `overuse` says of it. Missing or 0: then it counts as expected. */
+  processors?: number;
   /** `passed` of `Start`, kept with the run. */
   passed?: boolean;
   /** Its place in the older queue, if it has one. */

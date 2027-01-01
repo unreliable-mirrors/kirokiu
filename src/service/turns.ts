@@ -8,7 +8,7 @@
 
 import type { Config } from "../config.ts";
 import type { ProcessId } from "../platform/process.ts";
-import { expectedEnd, schedule } from "../scheduler/schedule.ts";
+import { expectedEnd, overuse, schedule } from "../scheduler/schedule.ts";
 import type { Computer, Decision, Reservation, RunId, Start } from "../scheduler/types.ts";
 import type { Bridge, Owner } from "./bridge.ts";
 import type { Costs } from "./costs.ts";
@@ -40,6 +40,12 @@ interface Current {
   runner: Runner | null;
   /** The last thing that was measured. */
   use: Use | null;
+  /** The processors it uses, without short peaks. */
+  steady: number;
+  /** When `steady` was last worked out. Null while its use isn't known. */
+  steadyAt: number | null;
+  /** What `overuse` said of it. */
+  overuse: number;
   /** The last thing that its runner was told, so that it hears only what is new. */
   told: string;
 }
@@ -48,6 +54,13 @@ type Ask = Extract<RunnerMessage, { type: "ask" }>;
 
 /** It looks every 2 s. After a longer silence than this the computer slept, or was too busy to tell how long a run takes. */
 const sleptMs = 60_000;
+
+/**
+ * Over about this time the processors of a run are averaged, the latest counting most. In test suites that were measured,
+ * the use was up to 2.5 times the average for a few seconds and twice for about 12. With 10 s some of that would nearly
+ * count as `overuse`, and with 20 none comes near. One that goes on with 3 times as much is noticed after about 14 s.
+ */
+const steadyMs = 20_000;
 
 /** Each round has one place less to give, so this is never reached. But a service that hangs would stop everybody. */
 const mostRounds = 1_000;
@@ -101,6 +114,7 @@ export class Turns {
     const run = this.#runs.get(row.id) ?? this.#keep(row);
     // If it had another connection, that one is dead, and its end will mean nothing any more.
     run.runner = runner;
+    forgetSteady(run);
     run.told = "";
     if (run.row.state === "running") this.#tell(run, { type: "granted", id: row.id, grantedAt: run.row.startedAt! });
     this.schedule();
@@ -143,6 +157,16 @@ export class Turns {
       this.#world.store.addSample(id, this.#world.now(), use);
     });
     run.use = use;
+    this.#steady(run, use.processors);
+  }
+
+  /** The first report after a start or a break only sets the clock, as nobody knows how long it stands for. */
+  #steady(run: Current, processors: number): void {
+    const now = this.#world.now();
+    const ms = Math.max(0, now - (run.steadyAt ?? now));
+    run.steady += (processors - run.steady) * (1 - Math.exp(-ms / steadyMs));
+    run.steadyAt = now;
+    run.overuse = overuse(run.row.expectedProcessors, run.steady, run.overuse);
   }
 
   /** Saying it twice changes nothing. */
@@ -177,6 +201,7 @@ export class Turns {
     const run = this.#runs.get(id);
     if (run?.runner !== runner) return;
     run.runner = null;
+    forgetSteady(run);
     this.check();
     this.schedule();
   }
@@ -233,12 +258,13 @@ export class Turns {
 
   #decide(now: number, computer: Computer): Decision {
     const picture = this.#world.bridge?.picture();
-    const running = this.#in("running").map(({ row, use }) => ({
+    const running = this.#in("running").map(({ row, use, overuse }) => ({
       id: row.id,
       kind: row.kind,
       expected: expected(row),
       startedAt: row.startedAt!,
       memoryGiB: use?.memoryGiB ?? 0,
+      processors: overuse,
       passed: row.passed === 1,
       place: picture?.placeOf.get(row.id) ?? null,
     }));
@@ -321,7 +347,7 @@ export class Turns {
   }
 
   #keep(row: RunRow): Current {
-    const run: Current = { row, runner: null, use: null, told: "" };
+    const run: Current = { row, runner: null, use: null, steady: 0, steadyAt: null, overuse: 0, told: "" };
     this.#runs.set(row.id, run);
     return run;
   }
@@ -342,6 +368,11 @@ export class Turns {
     run.told = text;
     run.runner?.send(message);
   }
+}
+
+/** What it used before says nothing once its runner was away. Until it is known again, the run counts as expected. */
+function forgetSteady(run: Current): void {
+  [run.steady, run.steadyAt, run.overuse] = [0, null, 0];
 }
 
 const expected = (row: RunRow) => ({

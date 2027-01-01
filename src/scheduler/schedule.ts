@@ -8,6 +8,14 @@ const lowMemoryGiB = 1;
 /** What a late run is expected to need still, as a share of the time it took so far. */
 const lateShare = 0.25;
 
+/**
+ * A run counts for what it uses only above this share of what was expected, as many use a little more than that, and
+ * if that counted, four of 4 processors would no longer fit on 16.
+ */
+const overShare = 1.5;
+/** Then it counts so until it is below this share. Otherwise a use near the line would move the reservation all the time. */
+const notOverShare = 1.25;
+
 /** How long somebody in the older queue is expected to be alone, once it can. */
 const claimMs = 10 * 60 * 1000;
 
@@ -38,7 +46,8 @@ export function schedule(question: Question, settings: Settings = defaultConfig)
       {
         id: run.id,
         kind: run.kind,
-        processors: run.expected.processors,
+        // One that uses less than expected gives nothing away, as it may need it again.
+        processors: Math.max(run.expected.processors, run.processors ?? 0),
         memoryGiB: Math.max(run.expected.memoryGiB, run.memoryGiB),
         endsAt: expectedEnd(run, now),
         passedAt: run.passed ? run.startedAt : null,
@@ -70,6 +79,14 @@ export function schedule(question: Question, settings: Settings = defaultConfig)
       expectedStart: starts.get(run.id)!,
     })),
   };
+}
+
+/**
+ * The `processors` of a running run: all that it uses, if that is far more than expected, and else 0. `inUse` is without
+ * short peaks, and `before` is what this said the last time.
+ */
+export function overuse(expected: number, inUse: number, before: number): number {
+  return inUse > expected * (before > 0 ? notOverShare : overShare) ? inUse : 0;
 }
 
 /**
