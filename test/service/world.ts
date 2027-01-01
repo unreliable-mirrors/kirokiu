@@ -12,7 +12,9 @@ import { findService, type Service } from "../../src/service/client.ts";
 import type { RunRow } from "../../src/service/database.ts";
 import { databaseFile, makeHome, readLiveService } from "../../src/service/files.ts";
 import { takeLock } from "../../src/service/lock.ts";
+import type { Kind } from "../../src/scheduler/types.ts";
 import { childrenFolder } from "../runner/children.ts";
+import { bridgeFile, OlderQueue } from "./older.ts";
 
 type Found<T> = Exclude<T, null | undefined | false | 0 | "">;
 
@@ -67,11 +69,24 @@ export class World {
   readonly #processes: { kill(signal?: NodeJS.Signals): void; exited: Promise<number> }[] = [];
 
   static async open(config: object = {}): Promise<World> {
+    if ("bridge" in config) throw new Error("Use world.bridge(): with this a real service would use the real older queue");
     const world = new World();
     makeHome(world.home);
     writeFileSync(join(world.home, "config.json"), JSON.stringify({ port: await freePort(), ...config }));
     open.add(world);
     return world;
+  }
+
+  /** Turns the bridge on for the next service, with an older queue of its own. */
+  bridge(places: number): OlderQueue {
+    const folder = join(this.home, "older");
+    writeFileSync(bridgeFile(this.home), JSON.stringify({ folder, places }));
+    return new OlderQueue(folder, places);
+  }
+
+  /** A run of the older queue, in a process of its own. */
+  older(queue: OlderQueue, name: string, kind: Kind = "ordinary"): Runner {
+    return new Runner(this.spawn([process.execPath, join(scripts, "older-run.ts"), queue.folder, String(queue.places), name, kind]));
   }
 
   get env(): Record<string, string | undefined> {
@@ -191,7 +206,10 @@ interface Heard {
   granted?: number;
   connected?: number;
   disconnected?: true;
+  ending?: true;
   ended?: boolean;
+  /** When it said so. */
+  at?: number;
 }
 
 export class Runner {

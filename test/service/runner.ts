@@ -8,7 +8,7 @@ import { Turn } from "../../src/service/turn.ts";
 import { request } from "./request.ts";
 
 const [name = "test", kind = "ordinary"] = process.argv.slice(2);
-const say = (what: object) => process.stdout.write(`${JSON.stringify(what)}\n`);
+const say = (what: object) => process.stdout.write(`${JSON.stringify({ ...what, at: Date.now() })}\n`);
 
 const turn = new Turn(request({ name, kind: kind as "ordinary" }), {
   script: join(import.meta.dir, "fast.ts"),
@@ -28,6 +28,7 @@ turn.granted.then(
 for await (const line of console) {
   isEnding = true;
   const exitCode = Number(line.split(" ")[1]);
+  say({ ending: true });
   say({ ended: await turn.end({ result: exitCode === 0 ? "passed" : "failed", exitCode }) });
   process.exit(0);
 }
