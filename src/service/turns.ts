@@ -1,0 +1,294 @@
+// Who has a turn and who waits. This is the service without its network: it is told what happens, asks the scheduler,
+// writes down what was decided, and only then tells the runners.
+//
+// No run may be lost or started twice, even if the service or a connection ends between any two lines. So:
+// - A turn is in the database before its runner hears of it. A runner that missed the message asks again with the same
+//   key, and gets the same turn.
+// - A turn ends when its runner says so, or when the runner's process is gone. A closed connection alone ends nothing.
+
+import type { Config } from "../config.ts";
+import type { ProcessId } from "../platform/process.ts";
+import { schedule } from "../scheduler/schedule.ts";
+import type { Computer, Decision, RunId } from "../scheduler/types.ts";
+import type { Costs } from "./costs.ts";
+import type { RunRow, Store } from "./database.ts";
+import type { Ending, QueueView, RunnerMessage, ServiceMessage, Use } from "./protocol.ts";
+
+/** The connection of a runner. */
+export interface Runner {
+  send(message: ServiceMessage): void;
+}
+
+export interface World {
+  store: Store;
+  config: Config;
+  costs: Costs;
+  now(): number;
+  computer(): Computer;
+  lives(process: ProcessId): boolean;
+  /** Ends what a run left behind when its runner was killed. False if some of it is still there. */
+  endLeftovers(run: RunId): boolean;
+  log(message: string): void;
+}
+
+/** A run that waits or runs. */
+interface Current {
+  row: RunRow;
+  runner: Runner | null;
+  /** The last thing that was measured. */
+  use: Use | null;
+  /** The last thing that its runner was told, so that it hears only what is new. */
+  told: string;
+}
+
+type Ask = Extract<RunnerMessage, { type: "ask" }>;
+
+export class Turns {
+  readonly #world: World;
+  readonly #runs = new Map<RunId, Current>();
+  #beginning = true;
+  #stopped = false;
+  #decision: Decision | null = null;
+
+  /** Goes on with what the database knows. Nothing is granted until `begin`, so that runners can come back first. */
+  constructor(world: World) {
+    this.#world = world;
+    for (const row of world.store.current()) this.#keep(row);
+    this.check();
+  }
+
+  get beginning(): boolean {
+    return this.#beginning;
+  }
+
+  get ids(): ReadonlySet<RunId> {
+    return new Set(this.#runs.keys());
+  }
+
+  count(state: "running" | "waiting"): number {
+    return this.#in(state).length;
+  }
+
+  begin(): void {
+    this.#beginning = false;
+    this.schedule();
+  }
+
+  /** The service ends: nobody is granted anything, and what the closing connections mean is for the next one to say. */
+  stop(): void {
+    this.#stopped = true;
+  }
+
+  /** Returns the number of the run, for what its runner says next. */
+  ask(runner: Runner, ask: Ask): RunId {
+    const row = this.#rowFor(ask);
+    if (row.state !== "waiting" && row.state !== "running") {
+      // Its end was written down, but the runner didn't hear it.
+      runner.send({ type: "ended", id: row.id });
+      return row.id;
+    }
+    const run = this.#runs.get(row.id) ?? this.#keep(row);
+    // If it had another connection, that one is dead, and its end will mean nothing any more.
+    run.runner = runner;
+    run.told = "";
+    if (run.row.state === "running") this.#tell(run, { type: "granted", id: row.id, grantedAt: run.row.startedAt! });
+    this.schedule();
+    return row.id;
+  }
+
+  #rowFor(ask: Ask): RunRow {
+    const { store, costs, now } = this.#world;
+    const known = store.find(ask.key);
+    if (!known) {
+      return store.add({
+        id: ask.id,
+        key: ask.key,
+        request: ask.request,
+        process: ask.process,
+        askedAt: Math.min(ask.askedAt, now()),
+        startedAt: ask.grantedAt,
+        expected: costs(ask.request),
+      });
+    }
+    // The runner is right: it may be running its command. This can't happen unless a process was wrongly taken for
+    // gone, or the computer lost what was written last.
+    const isBack = known.state === "lost" || (known.state === "waiting" && ask.grantedAt !== null);
+    if (!isBack) return known;
+    const startedAt = ask.grantedAt ?? null;
+    this.#change(known, { state: startedAt === null ? "waiting" : "running", startedAt, endedAt: null });
+    const current = this.#runs.get(known.id);
+    if (current) current.row = known;
+    return known;
+  }
+
+  use(id: RunId, use: Use): void {
+    const run = this.#runs.get(id);
+    if (run?.row.state !== "running") return;
+    this.#world.store.together(() => {
+      this.#change(run.row, {
+        processorSeconds: use.processorSeconds,
+        peakMemoryGiB: Math.max(use.memoryGiB, run.row.peakMemoryGiB ?? 0),
+      });
+      this.#world.store.addSample(id, this.#world.now(), use);
+    });
+    run.use = use;
+  }
+
+  /** Saying it twice changes nothing. */
+  end(runner: Runner, id: RunId, { result, exitCode }: Ending): void {
+    const run = this.#runs.get(id);
+    if (run) {
+      const state = run.row.state === "waiting" ? "stopped" : result;
+      this.#change(run.row, { state, exitCode, endedAt: this.#world.now() });
+      this.#runs.delete(id);
+    }
+    runner.send({ type: "ended", id });
+    if (run) this.schedule();
+  }
+
+  /** The connection closed. The run keeps its turn or its place for as long as its runner lives. */
+  disconnected(runner: Runner, id: RunId): void {
+    const run = this.#runs.get(id);
+    if (run?.runner !== runner) return;
+    run.runner = null;
+    this.check();
+    this.schedule();
+  }
+
+  /** Frees what belongs to runners that ended without a word. */
+  check(): void {
+    if (this.#stopped) return;
+    let freed = false;
+    for (const { row, runner } of [...this.#runs.values()]) {
+      if (runner || this.#world.lives({ pid: row.pid, started: row.processStarted })) continue;
+      // First the memory has to be free, and only then the turn. What a `hold` stands for isn't ours to end.
+      if (row.state === "running" && !row.hold && !this.#world.endLeftovers(row.id)) continue;
+      this.#world.log(`Run ${row.id} was ${row.state}, and its runner is gone`);
+      this.#change(row, { state: "lost", endedAt: this.#world.now() });
+      this.#runs.delete(row.id);
+      freed = true;
+    }
+    if (freed) this.schedule();
+  }
+
+  /** Asks the scheduler and does what it says. */
+  schedule(): void {
+    if (this.#stopped) return;
+    const { store, config } = this.#world;
+    const now = this.#world.now();
+    const decision = schedule(
+      {
+        now,
+        running: this.#in("running").map(({ row, use }) => ({
+          id: row.id,
+          kind: row.kind,
+          expected: expected(row),
+          startedAt: row.startedAt!,
+          memoryGiB: use?.memoryGiB ?? 0,
+          passed: row.passed === 1,
+        })),
+        // One whose runner isn't there couldn't use its turn, and would keep the place empty.
+        waiting: this.#in("waiting")
+          .filter(({ runner }) => runner)
+          .map(({ row }) => ({
+            id: row.id,
+            kind: row.kind,
+            expected: expected(row),
+            askedAt: row.askedAt,
+            movedToFrontAt: row.movedToFrontAt,
+            reservedAt: row.reservedAt,
+          })),
+        // After the memory of the runs, which was measured before.
+        computer: this.#world.computer(),
+        hold: this.#beginning ? "beginning" : null,
+      },
+      config,
+    );
+
+    const { start, reservation } = decision;
+    const changes = new Map<Current, Partial<RunRow>>();
+    for (const { run, passed } of start) {
+      changes.set(this.#runs.get(run)!, { state: "running", startedAt: now, passed: passed ? 1 : 0 });
+    }
+    const reserved = reservation && this.#runs.get(reservation.run)!;
+    if (reserved && reserved.row.reservedAt === null) changes.set(reserved, { reservedAt: reservation.since });
+
+    if (changes.size > 0) {
+      store.together(() => {
+        for (const [{ row }, change] of changes) store.update(row.id, change);
+      });
+      for (const [{ row }, change] of changes) Object.assign(row, change);
+    }
+
+    this.#decision = decision;
+    for (const { run } of start) {
+      this.#tell(this.#runs.get(run)!, { type: "granted", id: run, grantedAt: now });
+    }
+    for (const { run, place, reasons, expectedStart } of decision.waiting) {
+      this.#tell(this.#runs.get(run)!, { type: "waiting", id: run, place, reasons, expectedStart });
+    }
+  }
+
+  view(): QueueView {
+    const places = new Map(this.#decision?.waiting.map((waiting) => [waiting.run, waiting]));
+    const waiting = this.#in("waiting").map(({ row, runner }) => {
+      const { place, reasons, expectedStart } = (runner && places.get(row.id)) || { place: null, reasons: [], expectedStart: null };
+      return { ...viewOf(row), place, reasons, expectedStart };
+    });
+    return {
+      now: this.#world.now(),
+      beginning: this.#beginning,
+      running: this.#in("running")
+        .map(({ row, use }) => ({
+          ...viewOf(row),
+          startedAt: row.startedAt!,
+          processors: use?.processors ?? null,
+          memoryGiB: use?.memoryGiB ?? null,
+        }))
+        .sort((a, b) => a.startedAt - b.startedAt || a.id - b.id),
+      waiting: waiting.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || a.id - b.id),
+    };
+  }
+
+  #keep(row: RunRow): Current {
+    const run: Current = { row, runner: null, use: null, told: "" };
+    this.#runs.set(row.id, run);
+    return run;
+  }
+
+  #in(state: "running" | "waiting"): Current[] {
+    return [...this.#runs.values()].filter(({ row }) => row.state === state);
+  }
+
+  /** First in the database: if that fails, nothing has changed. */
+  #change(row: RunRow, changes: Partial<RunRow>): void {
+    this.#world.store.update(row.id, changes);
+    Object.assign(row, changes);
+  }
+
+  #tell(run: Current, message: ServiceMessage): void {
+    const text = JSON.stringify(message);
+    if (run.told === text) return;
+    run.told = text;
+    run.runner?.send(message);
+  }
+}
+
+const expected = (row: RunRow) => ({
+  processors: row.expectedProcessors,
+  memoryGiB: row.expectedMemoryGiB,
+  ms: row.expectedMs,
+});
+
+const viewOf = (row: RunRow) => ({
+  id: row.id,
+  project: row.project,
+  name: row.name,
+  command: JSON.parse(row.command) as string[],
+  folder: row.folder,
+  branch: row.branch,
+  requester: row.requester,
+  kind: row.kind,
+  askedAt: row.askedAt,
+  expected: expected(row),
+});

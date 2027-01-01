@@ -18,7 +18,7 @@
   "scripts": {
     "check": "bun scripts/check.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test --max-concurrency 4"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

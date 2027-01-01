@@ -1,0 +1,23 @@
+// The calls to Windows that Bun has no function for. Opened only when one is needed.
+
+import { dlopen } from "bun:ffi";
+
+// Handles are numbers here, as -1 (this process) doesn't fit in a pointer.
+const open = () =>
+  dlopen("kernel32.dll", {
+    OpenProcess: { args: ["u32", "i32", "u32"], returns: "i64" },
+    CloseHandle: { args: ["i64"], returns: "i32" },
+    GetProcessTimes: { args: ["i64", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+    GetExitCodeProcess: { args: ["i64", "ptr"], returns: "i32" },
+    GetCurrentProcess: { args: [], returns: "i64" },
+    IsProcessInJob: { args: ["i64", "i64", "ptr"], returns: "i32" },
+    QueryInformationJobObject: { args: ["i64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
+    GlobalMemoryStatusEx: { args: ["ptr"], returns: "i32" },
+    CreateProcessW: {
+      args: ["ptr", "ptr", "ptr", "ptr", "i32", "u32", "ptr", "ptr", "ptr", "ptr"],
+      returns: "i32",
+    },
+  }).symbols;
+
+let opened: ReturnType<typeof open> | undefined;
+export const kernel32 = () => (opened ??= open());

@@ -1,0 +1,206 @@
+// A home folder with a free port for each test, and the processes that it starts. Leaving it ends them all.
+
+import { Database } from "bun:sqlite";
+import { afterAll } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { lives } from "../../src/platform/process.ts";
+import { startDetached } from "../../src/platform/detached.ts";
+import { findService, type Service } from "../../src/service/client.ts";
+import type { RunRow } from "../../src/service/database.ts";
+import { databaseFile, makeHome, readLiveService } from "../../src/service/files.ts";
+import { takeLock } from "../../src/service/lock.ts";
+
+type Found<T> = Exclude<T, null | undefined | false | 0 | "">;
+
+export async function until<T>(what: string, look: () => T | Promise<T>, ms = 25_000): Promise<Found<T>> {
+  const giveUpAt = Date.now() + ms;
+  for (;;) {
+    const found = await look();
+    if (found) return found as Found<T>;
+    if (Date.now() > giveUpAt) throw new Error(`Waited in vain for: ${what}`);
+    await Bun.sleep(20);
+  }
+}
+
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+/** Keeps a port, and everything that is sent there. */
+export async function listener(port = 0) {
+  const heard: string[] = [];
+  const server = createServer((socket) => {
+    socket.on("data", (data) => {
+      heard.push(data.toString());
+      socket.destroy();
+    });
+    socket.on("error", () => {});
+  });
+  await new Promise<void>((resolve, reject) => server.on("error", reject).listen(port, "127.0.0.1", resolve));
+  return {
+    heard,
+    port: (server.address() as { port: number }).port,
+    [Symbol.dispose]: () => void server.close(),
+  };
+}
+
+const open = new Set<World>();
+// Those of tests that ran out of time.
+afterAll(async () => {
+  for (const world of [...open]) await world[Symbol.asyncDispose]();
+}, 60_000);
+
+const scripts = import.meta.dir;
+
+export class World {
+  readonly home = realpathSync(mkdtempSync(join(tmpdir(), "kirokiu test ")));
+  readonly #processes: { kill(signal?: NodeJS.Signals): void; exited: Promise<number> }[] = [];
+
+  static async open(config: object = {}): Promise<World> {
+    const world = new World();
+    makeHome(world.home);
+    writeFileSync(join(world.home, "config.json"), JSON.stringify({ port: await freePort(), ...config }));
+    open.add(world);
+    return world;
+  }
+
+  get env(): Record<string, string | undefined> {
+    return { ...process.env, KIROKIU_HOME: this.home, KIROKIU_RUN: undefined };
+  }
+
+  spawn(command: string[], env: Record<string, string | undefined> = {}) {
+    const child = Bun.spawn(command, {
+      env: { ...this.env, ...env },
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    this.#processes.push(child);
+    return child;
+  }
+
+  /** A runner in a process of its own. `folder` is another copy of kirokiu. */
+  runner(words: string[] = [], { env = {}, folder = scripts }: { env?: Record<string, string>; folder?: string } = {}): Runner {
+    return new Runner(this.spawn([process.execPath, join(folder, "runner.ts"), ...words], env));
+  }
+
+  kirokiu(...words: string[]) {
+    const child = this.spawn([process.execPath, join(scripts, "../../src/cli.ts"), ...words]);
+    return outcome(child);
+  }
+
+  /** Starts the service as a command does, and waits until it answers. */
+  async service(): Promise<Service> {
+    await startDetached({ script: join(scripts, "fast.ts"), args: [this.home], folder: this.home });
+    return this.found();
+  }
+
+  /** The service that runs now, once it is another one than `before`. */
+  found(before?: number): Promise<Service> {
+    return until("a service", async () => {
+      const service = findService(this.home);
+      if (!service || service.pid === before) return null;
+      return service.status().then(
+        () => service,
+        () => null,
+      );
+    });
+  }
+
+  /** All runs in the database, the first that asked first. */
+  rows(): RunRow[] {
+    const database = new Database(databaseFile(this.home));
+    try {
+      return database.query("SELECT * FROM runs ORDER BY id").all() as RunRow[];
+    } finally {
+      database.close();
+    }
+  }
+
+  log(): Promise<string> {
+    return Bun.file(join(this.home, "service.log")).text();
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    if (!open.delete(this)) return;
+    for (const child of this.#processes) child.kill("SIGKILL");
+    await Promise.all(this.#processes.map(({ exited }) => exited));
+    // One that somebody has just started could come later. While the lock is here it can't, and then its home is gone.
+    const unlock = await until("the end of the service", () => {
+      const service = readLiveService(this.home);
+      if (service && lives(service)) process.kill(service.pid, "SIGKILL");
+      return takeLock(this.home);
+    });
+    unlock();
+    // Windows keeps the working folder of a process for a moment after its end.
+    await until("the end of the home folder", () => {
+      try {
+        rmSync(this.home, { recursive: true, force: true });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+}
+
+interface Heard {
+  waiting?: number;
+  why?: string;
+  granted?: number;
+  connected?: number;
+  disconnected?: true;
+  ended?: boolean;
+}
+
+export class Runner {
+  readonly heard: Heard[] = [];
+  readonly #errors: Promise<string>;
+
+  constructor(readonly process: ReturnType<World["spawn"]>) {
+    this.#errors = new Response(process.stderr).text();
+    void this.#listen();
+  }
+
+  async #listen(): Promise<void> {
+    let text = "";
+    const decoder = new TextDecoder();
+    for await (const part of this.process.stdout) {
+      const lines = (text + decoder.decode(part, { stream: true })).split("\n");
+      text = lines.pop()!;
+      for (const line of lines) this.heard.push(JSON.parse(line) as Heard);
+    }
+  }
+
+  /** What it says of this, the next time after `from` lines. */
+  async hears<Name extends keyof Heard>(name: Name, from = 0): Promise<NonNullable<Heard[Name]>> {
+    const line = await until(`${name}, after ${JSON.stringify(this.heard)}`, async () => {
+      const found = this.heard.slice(from).find((heard) => heard[name] !== undefined);
+      if (!found && this.process.exitCode !== null) throw new Error(`The runner ended: ${await this.#errors}`);
+      return found;
+    });
+    return line[name]!;
+  }
+
+  async end(exitCode = 0): Promise<boolean> {
+    this.process.stdin.write(`end ${exitCode}\n`);
+    await this.process.stdin.flush();
+    return this.hears("ended");
+  }
+
+  async fails() {
+    return { exitCode: await this.process.exited, error: await this.#errors };
+  }
+}
+
+export async function outcome(child: ReturnType<World["spawn"]>) {
+  const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  return { exitCode: await child.exited, stdout, stderr };
+}
