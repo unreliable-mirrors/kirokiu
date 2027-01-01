@@ -76,8 +76,25 @@ function same(what: string, got: unknown, expected: unknown): void {
   throw new Error(`${what}: got ${JSON.stringify(got)}\nbut expected ${JSON.stringify(expected)}`);
 }
 
+/** How long it takes to start, in milliseconds: the median of 20. The last one is the command without kirokiu. */
+export function startTimes(bin: string, env: Record<string, string | undefined> = process.env): Record<string, number> {
+  const command = [process.execPath, "--version"];
+  const calls = { "--version": [bin, "--version"], "a trivial run": [bin, "run", "x", "--", ...command], "its command alone": command };
+  const all = Object.entries(calls).map(([name, words]) => ({ name, words, times: [] as number[] }));
+  for (let i = 0; i < 20; i++) {
+    for (const { words, times } of all) {
+      const before = performance.now();
+      // Without the service, which would make it wait.
+      Bun.spawnSync(words, { env: { ...env, KIROKIU_RUN: undefined, CI: "1" }, stdio: ["ignore", "ignore", "ignore"] });
+      times.push(performance.now() - before);
+    }
+  }
+  return Object.fromEntries(all.map(({ name, times }) => [name, Math.round(times.sort((a, b) => a - b)[10]!)]));
+}
+
 if (import.meta.main) {
   const bin = process.argv[2] ?? Bun.which("kirokiu");
   if (!bin) throw new Error("kirokiu is not in PATH");
   for (const checked of await checkInstalled(bin, process.env, true)) console.log(`right: ${checked}`);
+  for (const [name, ms] of Object.entries(startTimes(bin))) console.log(`${ms} ms: ${name}`);
 }
