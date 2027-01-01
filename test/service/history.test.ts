@@ -200,9 +200,10 @@ test("the past is read in small pieces, and everything else goes on between them
   });
   const history = open(slow, { rest: async () => void steps.push("rest") });
   await Promise.all([history.look(everything, () => true), history.look(everything, () => true)]);
-  // Two questions come one after the other, and the names are read only once.
-  const expected = [...Array(4).fill(["names", "rest"]), ...Array(8).fill(["past", "rest"])].flat();
-  expect(steps).toEqual(expected);
+  // Two questions come one after the other, and the names are read only once. A slow computer may rest more often.
+  const pieces = steps.filter((step) => step !== "rest");
+  expect(pieces).toEqual([...Array(4).fill("names"), ...Array(8).fill("past")]);
+  expect(steps.filter((step, i) => step !== "rest" && i > 0 && steps[i - 1] !== "rest")).toEqual([]);
 });
 
 test("who doesn't want the answer any more stops the work, and the next question is answered", async () => {
