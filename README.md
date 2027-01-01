@@ -4,26 +4,52 @@ One queue for all the heavy work that coding agents start on a computer.
 
 Several agents in several projects each run their test suites, and together they use up the processor and the memory: tests pass their time limits, and agents get stuck. With kirokiu every heavy command asks for a turn. Kirokiu learns what each one costs, runs as many at once as really fit, and shows it all on a local dashboard.
 
-**Status: the queue works, and there is no dashboard yet.** `kirokiu run` and `hold` wait for their turn, `queue`, `tail` and `wait` look at what goes on, and `stats` shows what each sort of run costs, which kirokiu learns by itself. `setup` prepares a computer, and `doctor` says what is wrong. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. `kirokiu open` says that it doesn't exist yet, and fails. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
-
-```sh
-bun install -g github:unreliable-mirrors/kirokiu    # needs Bun 1.5 or newer
-kirokiu setup                                       # asks before each change
-```
-
-```sh
-kirokiu run test -- bun run test     # waits for its turn, then runs
-kirokiu queue                        # who runs, who waits, and why
-kirokiu tail 42                      # follows the output of any run
-kirokiu wait 42                      # ends when it does, with its exit code
-kirokiu stats                        # what each sort of run costs
-```
-
-What it will do besides: `kirokiu open` for the dashboard.
+**Version 0.1 has the queue, but no dashboard yet:** `kirokiu open` only says so, and fails. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
 
 - **For Windows, macOS and Linux,** on [Bun](https://bun.sh).
 - **Everything stays on your computer.** No account, no telemetry.
 - [The rules for agents](SOP.md) are one page, the same for every project.
+
+## Installing it
+It needs Bun 1.5 or newer: `bun --version` tells, and `bun upgrade` renews it.
+
+```sh
+bun install -g github:unreliable-mirrors/kirokiu
+kirokiu setup      # shows each change, and asks before it makes it
+kirokiu doctor     # says whether all is well
+```
+
+If `kirokiu` isn't found then, add the folder that `bun pm bin -g` prints to your `PATH`, and open a new terminal. On Alpine Linux, call `apk add coreutils` first: kirokiu needs an `env` that knows `-S`, and the one of BusyBox only prints its usage.
+
+```sh
+kirokiu run test -- bun run test     # waits for its turn, then runs
+kirokiu queue                        # who runs, who waits, and why
+kirokiu tail 42                      # follows the output of run 42
+kirokiu wait 42                      # ends when it does, with its exit code
+kirokiu stats                        # what each sort of run costs
+```
+
+The first run waits for about 10 seconds, as a service that has just started lets nobody go. Then tell each project [what is heavy in it](#in-a-project), and give it [the launcher](#the-launcher).
+
+### Updating it
+```sh
+bun update -g kirokiu
+```
+
+- **You can do it at any time:** what runs goes on, what waits keeps its place, and the next command starts the new service.
+- **Installing it again changes nothing,** as Bun keeps the version that it has. And GitHub may take a minute to hand out a new one.
+- **There is no way back to an older version** with the same `~/.kirokiu/`: an older one may not know a newer database or setting, and says so.
+
+### Removing it
+When nothing runs and nothing waits:
+
+```sh
+kirokiu setup --undo
+kirokiu service stop
+bun remove -g kirokiu
+```
+
+Then delete the folder `~/.kirokiu/`. It has the history, the logs, and the copies of the files that setup changed.
 
 ## Running something
 `kirokiu run [--long | --alone] [--work N] [--by WHO] <name> -- <command...>`
@@ -57,7 +83,7 @@ While something runs, the service asks the system not to go to sleep by itself, 
 Nothing else in these files changes, not even a space, and calling it again changes nothing. Each file is first kept in `~/.kirokiu/backups/`. One that can't be changed safely, such as broken JSON or a read-only file, is left alone and named. With `CLAUDE_CONFIG_DIR` set, that folder counts instead of `~/.claude`.
 
 - **The rules and the hook are copies** in `~/.kirokiu/`, so don't edit them: the service renews them when it starts, and after an update the next run starts a new one.
-- **`kirokiu setup --undo`** takes back only what setup changed, also if you have edited the files since. To remove kirokiu: that first, then `kirokiu service stop`, `bun remove -g kirokiu`, and delete `~/.kirokiu/`.
+- **`kirokiu setup --undo`** takes back only what setup changed, also if you have edited the files since.
 - **`kirokiu doctor`** checks Bun, `PATH`, the folder, the service, its port, whether the computer stays awake, the rules, the hook, the bridge and the `kirokiu.json` of the repo you are in. It says for each how to repair it, changes nothing, and ends with 1 if something is wrong.
 - **Subagents** get `CLAUDE.md` too, as Claude Code's documentation has it, but not those of the kinds Explore and Plan. The hook is there for them all.
 
@@ -84,7 +110,7 @@ An agent that starts one of them gets it back with what to write instead, such a
 "scripts": { "test:slow": "bun scripts/heavy.ts test:slow -- bun test slow" }
 ```
 
-On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu run`, and if that isn't installed it runs nothing, ends with 127 and says how to install it. Arguments, input, output, signals and the exit code pass through.
+On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu run`, and if that isn't installed it runs nothing, ends with 127 and says how to install it. Arguments, input, output, signals and the exit code pass through, and ending the launcher by force ends kirokiu and its command too. On macOS and Linux that isn't so for what stands above it, such as `bun run`: end its whole process group.
 
 ## Looking at the queue
 `kirokiu queue [--json]` has one line for each run: first those that run, and then those that wait, the next one first. With the bridge on, those that have a place in the older queue are between them. **If the service can't be asked it says so and ends with 69,** and its output is empty: no answer never looks like an empty queue. If no service runs it starts one, as runs go on without it, and only the service can tell which ones still live.
@@ -141,7 +167,7 @@ A restart of the service disturbs neither of them.
 ## A turn for a script
 `kirokiu hold [--long | --alone] [--pid PID] <name>` is for a script that does its work itself. It prints `granted <id>` once it has the turn, and nothing else. What it says while it waits is on the error output.
 
-- **It keeps the turn until its input closes,** or until the script ends in any way. After a closed input it ends with 0, and the run counts as passed: kirokiu doesn't know more. So it [only ever raises](#what-a-run-costs) what is expected.
+- **It keeps the turn until its input closes,** or until the script ends in any way. After a closed input it ends with 0, and the run counts as passed, also if it closed because the script was killed: kirokiu doesn't know more. So it [only ever raises](#what-a-run-costs) what is expected.
 - **Closing its input while it waits gives the place back.** It ends with 1 then, and never prints `granted`. Its input has to be a pipe that stays open: with `/dev/null` it gives up at once.
 - **The script gives `KIROKIU_RUN=<id>` to what it starts,** so that a `kirokiu run` in there doesn't wait for its own turn.
 - **Inside another turn it grants at once,** with the id of that turn. On CI it does so too, with 0, which counts as being inside a turn. So the script does the same everywhere.
@@ -260,7 +286,7 @@ The service reads them when it starts. After a change, `kirokiu service stop`: t
 - **Turned on while runs go on,** those get files as far as there are any, and nothing new starts until there is room. **Turned off,** the files stay until the runs that have them end.
 
 ## The service
-The first command that needs it starts it, for this user alone. It listens only on 127.0.0.1, and only programs that can read `service.json` can talk to it. `kirokiu service status` shows whether it runs, `kirokiu service stop` ends it without touching the runs, and `service.log` says what went wrong.
+The first command that needs it starts it, for this user alone. It listens only on 127.0.0.1, and only programs that can read `service.json` can talk to it. `kirokiu service status` shows whether it runs, `kirokiu service stop` ends it without touching the runs, and `service.log` says what went wrong. It ends by itself if somebody deletes its folder.
 
 ## Working on it
 `bun install`, then `bun run check` for the typecheck and all tests. Each command is one file in `src/commands/`.
