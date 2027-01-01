@@ -5,7 +5,7 @@ import { commands } from "../src/commands/index.ts";
 
 function kirokiu(...words: string[]) {
   const { exitCode, stdout, stderr } = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...words], {
-    env: { ...process.env, KIROKIU_HOME: join(tmpdir(), "kirokiu-test-that-is-never-made") },
+    env: { ...process.env, KIROKIU_RUN: undefined, CI: undefined, KIROKIU_HOME: join(tmpdir(), "kirokiu-test-that-is-never-made") },
   });
   return { exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
 }

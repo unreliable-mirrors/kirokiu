@@ -4,16 +4,19 @@ One queue for all the heavy work that coding agents start on a computer.
 
 Several agents in several projects each run their test suites, and together they use up the processor and the memory: tests pass their time limits, and agents get stuck. With kirokiu every heavy command asks for a turn. Kirokiu learns what each one costs, runs as many at once as really fit, and shows it all on a local dashboard.
 
-**Status: it can be installed, but it runs nothing yet.** Only `kirokiu sop`, `kirokiu service`, `--version` and the help work; every other command says that it doesn't exist yet, and fails. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
+**Status: `kirokiu run` works, and little else does.** It waits for its turn, runs the command and keeps its output. But it has learned nothing yet: every run counts as 4 processors, 6 GiB and 10 minutes. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. The other commands say that they don't exist yet, and fail, so the queue can't be looked at yet, and there is no dashboard. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
 
 ```sh
 bun install -g github:unreliable-mirrors/kirokiu    # needs Bun 1.5 or newer
 ```
 
-What it will do:
-
 ```sh
 kirokiu run test -- bun run test     # waits for its turn, then runs
+```
+
+What it will do besides:
+
+```sh
 kirokiu queue                        # who runs, who waits, and why
 kirokiu tail 42                      # follow any run
 kirokiu open                         # the dashboard
@@ -22,6 +25,16 @@ kirokiu open                         # the dashboard
 - **For Windows, macOS and Linux,** on [Bun](https://bun.sh).
 - **Everything stays on your computer.** No account, no telemetry.
 - [The rules for agents](SOP.md) are one page, the same for every project.
+
+## Running something
+`kirokiu run [--long | --alone] [--work N] [--by WHO] <name> -- <command...>`
+
+- **The command** gets the folder, environment, input and arguments of its caller as they are, and `KIROKIU_RUN` with the number of the run. It is one program with its arguments. For a line of the shell: `sh -c "..."`, or `cmd /c "..."`.
+- **Its output** comes as it is, and is kept in `logs/<id>.log`, the first 50 MB of it. So the command writes to a pipe and not to a terminal, and most programs then leave out colours and progress bars. Many bring the colours back with `FORCE_COLOR=1`.
+- **While it waits** it says on the error output at which place, why, and when it is expected to start, and again only when the place changes. One that starts at once says nothing.
+- **It ends with the command's exit code.** Kirokiu's own are 64 (wrong usage), 69 (no service can be started, and nothing was run), 71 (the system refused what is needed to end a command safely), 126 (the command can't be started) and 127 (there is no such command). One that was stopped ends with 128 and the number of the signal, such as 130 for Ctrl+C.
+- **Stopping it ends everything that the command started,** and so does the end of the command. Nothing stays behind in the background.
+- **Inside another run** (`KIROKIU_RUN` is set) **and on CI** (`CI` is set, and isn't `false` or `0`) it runs the command at once, without the service and without a log of its own.
 
 ## Settings
 Everything that kirokiu keeps is in `~/.kirokiu/`, or in the folder that `KIROKIU_HOME` names. Settings go in `config.json` there. All are optional, and these are the defaults:

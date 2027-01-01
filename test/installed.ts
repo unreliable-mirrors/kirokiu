@@ -28,30 +28,47 @@ export const awkwardArguments = [
   "",
 ];
 
-/** Throws if something is wrong, and otherwise returns what was checked. */
-export async function checkInstalled(bin: string, env: Record<string, string | undefined> = process.env): Promise<string[]> {
+/**
+ * Throws if something is wrong, and otherwise returns what was checked. `withService` also starts the real service,
+ * which grants nothing for its first 10 seconds.
+ */
+export async function checkInstalled(
+  bin: string,
+  env: Record<string, string | undefined> = process.env,
+  withService = false,
+): Promise<string[]> {
   const folder = mkdtempSync(join(tmpdir(), "kirokiu elsewhere "));
-  const call = (...words: string[]) => {
+  const call = (words: string[], more: Record<string, string | undefined> = {}) => {
     const { exitCode, stdout, stderr } = Bun.spawnSync([bin, ...words], {
       cwd: folder,
-      env: { ...env, KIROKIU_HOME: join(folder, "home") },
+      env: { ...env, KIROKIU_RUN: undefined, KIROKIU_HOME: join(folder, "home"), ...more },
     });
     return { exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
   };
   try {
-    same("--version", call("--version"), { exitCode: 0, stdout: `${version}\n`, stderr: "" });
+    same("--version", call(["--version"]), { exitCode: 0, stdout: `${version}\n`, stderr: "" });
     const rules = await Bun.file(new URL("../SOP.md", import.meta.url)).text();
-    same("sop", call("sop"), { exitCode: 0, stdout: rules, stderr: "" });
+    same("sop", call(["sop"]), { exitCode: 0, stdout: rules, stderr: "" });
 
-    // `run` can't run anything yet, but it says which command reached it.
-    const run = call("run", "a name", "--", ...awkwardArguments);
-    const shown = run.stderr.match(/The command was: (.*)/)?.[1];
-    if (run.exitCode === 0 || !shown) throw new Error(`run: not the expected answer: ${JSON.stringify(run)}`);
-    same("arguments", JSON.parse(shown), awkwardArguments);
+    const script = join(folder, "print.ts");
+    await Bun.write(script, "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
+    const run = ["run", "a name", "--", process.execPath, script, ...awkwardArguments];
+    const expected = { exitCode: 0, stdout: JSON.stringify(awkwardArguments), stderr: "" };
+    same("arguments", call(run, { CI: "1" }), expected);
+    if (withService) {
+      try {
+        const { stderr, ...rest } = call(run, { CI: undefined });
+        same("run with the service", rest, { exitCode: 0, stdout: expected.stdout });
+        if (!/^kirokiu: run 1 waits at place 1: .*\n$/.test(stderr)) throw new Error(`run: not one line: ${stderr}`);
+      } finally {
+        call(["service", "stop"]);
+      }
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-  return [`version ${version}`, "sop", `${awkwardArguments.length} awkward arguments`];
+  const checked = [`version ${version}`, "sop", `${awkwardArguments.length} awkward arguments`];
+  return withService ? [...checked, "a run with the service"] : checked;
 }
 
 function same(what: string, got: unknown, expected: unknown): void {
@@ -62,5 +79,5 @@ function same(what: string, got: unknown, expected: unknown): void {
 if (import.meta.main) {
   const bin = process.argv[2] ?? Bun.which("kirokiu");
   if (!bin) throw new Error("kirokiu is not in PATH");
-  for (const checked of await checkInstalled(bin)) console.log(`right: ${checked}`);
+  for (const checked of await checkInstalled(bin, process.env, true)) console.log(`right: ${checked}`);
 }

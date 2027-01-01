@@ -1,5 +1,7 @@
 import { defineCommand } from "../command.ts";
-import { NotBuiltYet } from "../errors.ts";
+import { KirokiuError } from "../errors.ts";
+import { exitWith } from "../platform/exit.ts";
+import { run } from "../runner/run.ts";
 import { turnOptions } from "./turn-options.ts";
 
 export default defineCommand({
@@ -15,8 +17,15 @@ export default defineCommand({
   },
   onlyOneOf: ["long", "alone"],
   takesCommand: true,
-  run({ command }) {
-    // Until it can run the command, it shows what arrived. The tests of the installed command read this line.
-    throw new NotBuiltYet("run", 5, `\nNothing was run. The command was: ${JSON.stringify(command)}`);
+  async run({ args, options, command }) {
+    const kind = options.alone ? "alone" : options.long ? "long" : "ordinary";
+    const exitCode = await run({ name: args[0]!, command, kind, work: options.work, by: options.by }).catch((error) => {
+      if (!(error instanceof KirokiuError)) throw error;
+      // So that nobody takes it for a word of the command.
+      console.error(`kirokiu: ${error.message}`);
+      return error.exitCode;
+    });
+    // Nothing may hold it up now, and no code may be cut.
+    return exitWith(exitCode);
   },
 });

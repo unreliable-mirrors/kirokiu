@@ -2,16 +2,17 @@
 
 import { Database } from "bun:sqlite";
 import { afterAll } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lives } from "../../src/platform/process.ts";
+import { lives, type ProcessId } from "../../src/platform/process.ts";
 import { startDetached } from "../../src/platform/detached.ts";
 import { findService, type Service } from "../../src/service/client.ts";
 import type { RunRow } from "../../src/service/database.ts";
 import { databaseFile, makeHome, readLiveService } from "../../src/service/files.ts";
 import { takeLock } from "../../src/service/lock.ts";
+import { childrenFolder } from "../runner/children.ts";
 
 type Found<T> = Exclude<T, null | undefined | false | 0 | "">;
 
@@ -58,6 +59,8 @@ afterAll(async () => {
 }, 60_000);
 
 const scripts = import.meta.dir;
+/** Started as the first line of `cli.ts` says. */
+export const kirokiu = [process.execPath, "--no-env-file", join(scripts, "../../src/cli.ts")];
 
 export class World {
   readonly home = realpathSync(mkdtempSync(join(tmpdir(), "kirokiu test ")));
@@ -72,15 +75,20 @@ export class World {
   }
 
   get env(): Record<string, string | undefined> {
-    return { ...process.env, KIROKIU_HOME: this.home, KIROKIU_RUN: undefined };
+    // What a CI runner or a run around these tests has set would let everything start at once.
+    return { ...process.env, KIROKIU_HOME: this.home, KIROKIU_RUN: undefined, CI: undefined };
   }
 
-  spawn(command: string[], env: Record<string, string | undefined> = {}) {
+  spawn(command: string[], env: Record<string, string | undefined> = {}, folder?: string, isVerbatim = false) {
     const child = Bun.spawn(command, {
       env: { ...this.env, ...env },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
+      cwd: folder,
+      // On Windows with a console of its own, that nobody sees.
+      windowsHide: true,
+      windowsVerbatimArguments: isVerbatim,
     });
     this.#processes.push(child);
     return child;
@@ -92,14 +100,31 @@ export class World {
   }
 
   kirokiu(...words: string[]) {
-    const child = this.spawn([process.execPath, join(scripts, "../../src/cli.ts"), ...words]);
-    return outcome(child);
+    return outcome(this.spawn([...kirokiu, ...words]));
+  }
+
+  /** What each process of `child.ts` has written down about itself, by its name. */
+  children(): Record<string, ProcessId> {
+    const folder = childrenFolder(this.home);
+    if (!existsSync(folder)) return {};
+    return Object.fromEntries(
+      readdirSync(folder)
+        .filter((name) => !name.endsWith(".draft"))
+        .map((name) => [name, JSON.parse(readFileSync(join(folder, name), "utf8")) as ProcessId]),
+    );
   }
 
   /** Starts the service as a command does, and waits until it answers. */
   async service(): Promise<Service> {
     await startDetached({ script: join(scripts, "fast.ts"), args: [this.home], folder: this.home });
     return this.found();
+  }
+
+  /** The same, and then until its beginning is over, when it grants turns. */
+  async readyService(): Promise<Service> {
+    const service = await this.service();
+    await until("the beginning to be over", async () => !(await service.status()).beginning);
+    return service;
   }
 
   /** The service that runs now, once it is another one than `before`. */
@@ -134,6 +159,13 @@ export class World {
     rmSync(join(this.home, "config.json"), { force: true });
     for (const child of this.#processes) child.kill("SIGKILL");
     await Promise.all(this.#processes.map(({ exited }) => exited));
+    for (const child of Object.values(this.children())) {
+      try {
+        if (lives(child)) process.kill(child.pid, "SIGKILL");
+      } catch {
+        // It was just ending.
+      }
+    }
     // One that somebody has just started could come later. While the lock is here it can't, and then its home is gone.
     const unlock = await until("the end of the service", () => {
       const service = readLiveService(this.home);

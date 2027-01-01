@@ -1,0 +1,92 @@
+// What the tests let `kirokiu run` start: `bun child.ts <what> [...]`. Those that stay write down who they are in the
+// home folder, and never live longer than 40 s.
+
+import { existsSync, mkdirSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { thisProcess } from "../../src/platform/process.ts";
+import { childrenFolder } from "./children.ts";
+
+const [what, ...words] = process.argv.slice(2);
+
+function register(name: string): void {
+  // The home comes as an argument where the environment is empty.
+  const folder = childrenFolder(process.env.KIROKIU_HOME ?? words[1]!);
+  mkdirSync(folder, { recursive: true });
+  const path = join(folder, name);
+  writeFileSync(`${path}.draft`, JSON.stringify(thisProcess()));
+  renameSync(`${path}.draft`, path);
+}
+
+function stay(): Promise<void> {
+  // As stubborn as it gets.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
+  return Bun.sleep(40_000);
+}
+
+const start = (name: string, options: object = {}) =>
+  Bun.spawn([process.execPath, import.meta.path, "stay", name, process.env.KIROKIU_HOME!], {
+    stdio: ["ignore", "inherit", "inherit"],
+    ...options,
+  });
+
+function writeAll(file: number, bytes: Uint8Array): void {
+  for (let done = 0; done < bytes.length; ) done += writeSync(file, bytes, done);
+}
+
+switch (what) {
+  case "stay":
+    register(words[0]!);
+    await stay();
+    break;
+
+  // `tree [end]`: one child, and one in a session of its own. With `end` it ends before them.
+  case "tree":
+    start("child");
+    start("apart", { detached: true });
+    if (words[0] === "end") {
+      await Bun.sleep(1_000);
+      process.exit(5);
+    }
+    register("command");
+    await stay();
+    break;
+
+  // Leaves one behind that nothing leads to, and that keeps the output open.
+  case "escape":
+    start("escaped", { detached: true, env: {} }).unref();
+    await Bun.sleep(700);
+    process.exit(0);
+
+  case "show":
+    writeAll(1, Buffer.from(JSON.stringify({ args: words, folder: process.cwd(), env: process.env, input: await Bun.stdin.text() })));
+    break;
+
+  // All bytes, which aren't UTF-8, and no end of line. Something else goes to the other output.
+  case "bytes":
+    writeAll(1, Uint8Array.from({ length: 256 }, (_, i) => i));
+    writeAll(2, Uint8Array.from([0xff, 0xfe, 0x00, 0x0a, 0x0d]));
+    break;
+
+  // `much <MiB>`: writes down how many it got rid of.
+  case "much": {
+    const piece = Buffer.from(Array.from({ length: 1024 * 1024 }, (_, i) => (i * 7 + (i >> 8)) & 255));
+    for (let i = 1; i <= Number(words[0]); i++) {
+      piece[0] = i & 255;
+      writeAll(1, piece);
+      writeFileSync(join(process.env.KIROKIU_HOME!, "written"), String(i));
+    }
+    break;
+  }
+
+  // Reads nothing until it is told to, and then counts.
+  case "sip": {
+    while (!existsSync(join(process.env.KIROKIU_HOME!, "go"))) await Bun.sleep(50);
+    let bytes = 0;
+    for await (const chunk of Bun.stdin.stream()) bytes += chunk.length;
+    writeAll(1, Buffer.from(String(bytes)));
+    break;
+  }
+
+  default:
+    throw new Error(`What is ${what}?`);
+}

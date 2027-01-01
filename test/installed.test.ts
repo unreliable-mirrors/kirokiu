@@ -2,12 +2,16 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { lives } from "../src/platform/process.ts";
 import { checkInstalled } from "./installed.ts";
+import { until, World } from "./service/world.ts";
 
 // Packs this folder and installs it "globally" into a temporary folder, with the shims that Bun makes there.
 const folder = mkdtempSync(join(tmpdir(), "kirokiu-install-"));
 const env = {
   ...process.env,
+  KIROKIU_RUN: undefined,
+  CI: undefined,
   BUN_INSTALL: folder,
   BUN_INSTALL_BIN: join(folder, "bin"),
   BUN_INSTALL_GLOBAL_DIR: join(folder, "global"),
@@ -46,3 +50,12 @@ test("the .env of the folder it is called from doesn't reach it", () => {
   expect(stdout.toString()).not.toBe("");
   expect(stderr.toString().trim()).toBe("clean");
 });
+
+test("ending the installed command by force ends what it runs, also where it is a program that starts Bun", async () => {
+  await using world = await World.open();
+  const words = ["run", "x", "--", process.execPath, join(import.meta.dir, "runner/child.ts"), "stay", "command"];
+  const run = world.spawn([bin, ...words], { ...env, KIROKIU_HOME: world.home, CI: "1" });
+  const command = await until("the command", () => world.children().command);
+  process.kill(run.pid, "SIGKILL");
+  await until("its end", () => !lives(command));
+}, 30_000);

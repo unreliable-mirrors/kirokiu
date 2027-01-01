@@ -4,6 +4,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makePrivateFolder } from "../platform/private-folder.ts";
 import { lives, type ProcessId } from "../platform/process.ts";
+import type { RunId } from "../scheduler/types.ts";
 import { parseObject } from "./protocol.ts";
 
 /** `service.json`: how to reach the service. */
@@ -21,6 +22,7 @@ export interface StartError {
 
 export const databaseFile = (home: string) => join(home, "kirokiu.db");
 export const logsFolder = (home: string) => join(home, "logs");
+export const runLogFile = (home: string, run: RunId) => join(logsFolder(home), `${run}.log`);
 export const serviceLogFile = (home: string) => join(home, "service.log");
 const infoFile = (home: string) => join(home, "service.json");
 const errorFile = (home: string) => join(home, "service-error.json");

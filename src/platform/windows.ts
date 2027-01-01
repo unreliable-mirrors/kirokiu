@@ -6,11 +6,17 @@ import { dlopen } from "bun:ffi";
 const open = () =>
   dlopen("kernel32.dll", {
     OpenProcess: { args: ["u32", "i32", "u32"], returns: "i64" },
+    QueryFullProcessImageNameW: { args: ["i64", "u32", "ptr", "ptr"], returns: "i32" },
     CloseHandle: { args: ["i64"], returns: "i32" },
     GetProcessTimes: { args: ["i64", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
     GetExitCodeProcess: { args: ["i64", "ptr"], returns: "i32" },
     GetCurrentProcess: { args: [], returns: "i64" },
     IsProcessInJob: { args: ["i64", "i64", "ptr"], returns: "i32" },
+    CreateJobObjectW: { args: ["ptr", "ptr"], returns: "i64" },
+    SetInformationJobObject: { args: ["i64", "i32", "ptr", "u32"], returns: "i32" },
+    AssignProcessToJobObject: { args: ["i64", "i64"], returns: "i32" },
+    TerminateProcess: { args: ["i64", "u32"], returns: "i32" },
+    ExitProcess: { args: ["u32"], returns: "void" },
     QueryInformationJobObject: { args: ["i64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
     GlobalMemoryStatusEx: { args: ["ptr"], returns: "i32" },
     CreateProcessW: {

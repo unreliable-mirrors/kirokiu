@@ -1,0 +1,157 @@
+// On macOS and Linux the command gets a session and a process group of its own, which the runner ends by signals. If
+// the runner is killed by force, a small watchdog does it. What left the group is found by its mark.
+
+import { closeSync, fstatSync, writeSync } from "node:fs";
+import { exitCodes, KirokiuError } from "../errors.ts";
+import { endLeftovers } from "./leftovers.ts";
+import { makePipe } from "./posix.ts";
+import { refused, type Program } from "./program.ts";
+import { graceMs, type Chunks, type Start, type Started, type Tree } from "./tree.ts";
+
+/** The run whose KIROKIU_RUN and KIROKIU_HOME the command gets, if nobody else has them. */
+export interface Mark {
+  run: number;
+  home: string;
+}
+
+export class TreeOnPosix implements Tree {
+  readonly #mark: Mark | null;
+  #group: number | null = null;
+  /** The end of the watchdog's pipe that closes with this process. */
+  #leash: number | null = null;
+
+  constructor(mark: Mark | null) {
+    this.#mark = mark;
+  }
+
+  start({ program, env, output }: Start): Started {
+    const reads = output === "read";
+    const out = reads ? makePipe() : null;
+    // With `2>&1` one pipe for both, as without kirokiu: two would mix up their order.
+    const error = out && !oursGoToOnePlace() ? makePipe() : out;
+    let child;
+    try {
+      child = spawn(program, {
+        env,
+        stdin: "inherit",
+        stdout: out?.writeEnd ?? "inherit",
+        stderr: error?.writeEnd ?? "inherit",
+        detached: true,
+      });
+    } catch (reason) {
+      for (const pipe of new Set([out, error])) if (pipe) closeSync(pipe.readEnd);
+      throw refused(program, reason);
+    } finally {
+      // The command has its own by now. The output is over once nobody has one any more.
+      for (const pipe of new Set([out, error])) if (pipe) closeSync(pipe.writeEnd);
+    }
+    this.#group = child.pid;
+    try {
+      this.#leash = startWatchdog(child.pid);
+    } catch {
+      signal(child.pid, "SIGKILL");
+      throw new KirokiuError(
+        "No watchdog could be started, and without it the command could go on after kirokiu. It was ended at once.",
+        exitCodes.system,
+      );
+    }
+    return {
+      pid: child.pid,
+      exitCode: child.exited,
+      output: out && read(out.readEnd),
+      error: error && error !== out ? read(error.readEnd) : null,
+    };
+  }
+
+  async end(): Promise<void> {
+    if (this.#group === null) return;
+    const giveUpAt = Date.now() + graceMs;
+    let lives = signal(this.#group, "SIGTERM");
+    while (lives && Date.now() < giveUpAt) {
+      await Bun.sleep(5);
+      lives = signal(this.#group, 0);
+    }
+    if (lives) signal(this.#group, "SIGKILL");
+    if (this.#mark) endLeftovers(this.#mark.run, this.#mark.home);
+    // From here on the number may belong to another group.
+    this.#group = null;
+    if (this.#leash !== null) {
+      try {
+        writeSync(this.#leash, "\n");
+      } catch {
+        // Somebody has ended the watchdog.
+      }
+      closeSync(this.#leash);
+      this.#leash = null;
+    }
+  }
+
+  /** Nothing is in the way here: the service is started in a session of its own. */
+  aroundStart(start: () => Promise<void>): Promise<void> {
+    return start();
+  }
+}
+
+type Options = Omit<Bun.Spawn.SpawnOptions<"inherit", number | "inherit", number | "inherit">, "argv0">;
+
+function spawn({ path, words }: Program, options: Options) {
+  try {
+    return Bun.spawn(words, { ...options, argv0: path });
+  } catch (error) {
+    // A script without a first line that says who reads it: then sh does, as everywhere.
+    if ((error as NodeJS.ErrnoException).code !== "ENOEXEC") throw error;
+    return Bun.spawn(["/bin/sh", path, ...words.slice(1)], options);
+  }
+}
+
+/** To the whole group. False if nobody is in it any more. */
+function signal(group: number, which: NodeJS.Signals | 0): boolean {
+  try {
+    return process.kill(-group, which);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Waits for a line on its input, and ends the group by force if the input closes before. The pipe is made after the
+ * command was started, which must not have an end of it. With `&` it has no parent, and with a session of its own it
+ * also outlives somebody who ends our whole group. Its environment is empty: no mark leads to it.
+ */
+function startWatchdog(group: number): number {
+  const script = 'exec 3<&0; (read x <&3 && exit; kill -9 "-$0") &';
+  const { readEnd, writeEnd } = makePipe();
+  try {
+    Bun.spawn(["/bin/sh", "-c", script, String(group)], {
+      env: {},
+      stdin: readEnd,
+      stdout: "ignore",
+      stderr: "ignore",
+      detached: true,
+    }).unref();
+  } catch (error) {
+    closeSync(writeEnd);
+    throw error;
+  } finally {
+    closeSync(readEnd);
+  }
+  return writeEnd;
+}
+
+async function* read(readEnd: number): Chunks {
+  try {
+    yield* Bun.file(readEnd).stream();
+  } finally {
+    closeSync(readEnd);
+  }
+}
+
+function oursGoToOnePlace(): boolean {
+  try {
+    const [output, error] = [fstatSync(1), fstatSync(2)];
+    return output.dev === error.dev && output.ino === error.ino;
+  } catch {
+    // One of them is closed.
+    return false;
+  }
+}
