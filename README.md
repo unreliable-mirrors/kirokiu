@@ -28,6 +28,7 @@ What it will do besides: `kirokiu open` for the dashboard.
 `kirokiu run [--long | --alone] [--work N] [--by WHO] <name> -- <command...>`
 
 - **The command** gets the folder, environment, input and arguments of its caller as they are, and `KIROKIU_RUN` with the number of the run. It is one program with its arguments. For a line of the shell: `sh -c "..."`, or `cmd /c "..."`.
+- **The `.env`, `bunfig.toml` and `tsconfig.json` of that folder** are for the command alone: kirokiu itself is a program for Bun, and reads none of them. But `BUN_OPTIONS` in the environment counts for every program for Bun, and so for kirokiu too.
 - **Its output** comes as it is, and is kept in `logs/<id>.log`, the first 50 MB of it. So the command writes to a pipe and not to a terminal, and most programs then leave out colours and progress bars. Many bring the colours back with `FORCE_COLOR=1`.
 - **While it waits** it says on the error output at which place, why, and when it is expected to start, and again only when the place changes. One that starts at once says nothing.
 - **It ends with the command's exit code.** Kirokiu's own are 64 (wrong usage), 69 (no service can be started, and nothing was run), 71 (the system refused what is needed to end a command safely), 126 (the command can't be started) and 127 (there is no such command). One that was stopped ends with 128 and the number of the signal, such as 130 for Ctrl+C.

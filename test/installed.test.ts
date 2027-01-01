@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { version } from "../package.json";
 import { lives } from "../src/platform/process.ts";
 import { checkInstalled } from "./installed.ts";
 import type { RunRow } from "../src/service/database.ts";
@@ -18,7 +19,8 @@ const env = {
   BUN_INSTALL_GLOBAL_DIR: join(folder, "global"),
   BUN_INSTALL_CACHE_DIR: join(folder, "cache"),
 };
-const bin = join(folder, "bin", process.platform === "win32" ? "kirokiu.exe" : "kirokiu");
+const onWindows = process.platform === "win32";
+const bin = join(folder, "bin", onWindows ? "kirokiu.exe" : "kirokiu");
 
 beforeAll(() => {
   const packed = join(folder, "packed");
@@ -34,9 +36,9 @@ function bun(words: string[]): void {
   if (exitCode !== 0) throw new Error(`bun ${words.join(" ")}: ${stderr}`);
 }
 
-test("the installed command works from another folder, and gets its arguments untouched", async () => {
-  expect(await checkInstalled(bin, env)).toHaveLength(3);
-}, 20_000);
+test("the installed command works from any folder, whatever Bun finds there, and passes everything on untouched", async () => {
+  expect(await checkInstalled(bin, env)).toHaveLength(5);
+}, 30_000);
 
 test("the .env of the folder it is called from doesn't reach it", () => {
   const project = join(folder, "project");
@@ -60,6 +62,37 @@ test("ending the installed command by force ends what it runs, also where it is 
   process.kill(run.pid, "SIGKILL");
   await until("its end", () => !lives(command));
 }, 30_000);
+
+test("asked to stop, the installed command ends what it runs, with the code of the signal", async () => {
+  await using world = await World.open();
+  const script = (name: string) => [process.execPath, join(import.meta.dir, "runner", name)];
+  const words = [...(onWindows ? [...script("console.ts"), "0"] : []), bin, "run", "x", "--", ...script("child.ts"), "tree"];
+  const run = world.spawn(words, { ...env, KIROKIU_HOME: world.home, CI: "1" });
+  const all = await until("the tree", () => {
+    const { command, child } = world.children();
+    return command && child && [command, child];
+  });
+  if (onWindows) run.stdin.write("now\n");
+  else process.kill(run.pid, "SIGTERM");
+  void run.stdin.end();
+  expect(await run.exited).toBe(onWindows ? 130 : 143);
+  expect(all.filter(lives)).toEqual([]);
+}, 30_000);
+
+test.if(!onWindows)("a folder that is gone, or that nobody may enter any more, makes no mess", () => {
+  const place = join(folder, "place");
+  const call = (before: string, ...words: string[]) => {
+    const script = `mkdir "$0" && cd "$0" && ${before} "$0" && exec "$@"`;
+    const { exitCode, stdout, stderr } = Bun.spawnSync(["sh", "-c", script, place, bin, ...words], { env: { ...env, CI: "1" } });
+    if (existsSync(place)) chmodSync(place, 0o700);
+    rmSync(place, { recursive: true, force: true });
+    return { exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
+  };
+  const run = ["run", "x", "--", "sh", "-c", "echo on"];
+  const results = ["rmdir", "chmod 0"].map((before) => [call(before, "--version"), call(before, ...run)]);
+  const fine = [{ exitCode: 0, stdout: `${version}\n`, stderr: "" }, { exitCode: 0, stdout: "on\n", stderr: "" }];
+  expect(results).toEqual([fine, fine]);
+});
 
 /** Whether all that has its outputs is gone soon: they close only then. */
 const isGone = (child: ReturnType<World["spawn"]>) =>

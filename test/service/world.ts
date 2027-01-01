@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lives, type ProcessId } from "../../src/platform/process.ts";
-import { startDetached } from "../../src/platform/detached.ts";
+import { bunAlone, startDetached } from "../../src/platform/detached.ts";
 import { findService, type Service } from "../../src/service/client.ts";
 import type { RunRow } from "../../src/service/database.ts";
 import { databaseFile, makeHome, readLiveService } from "../../src/service/files.ts";
@@ -62,7 +62,7 @@ afterAll(async () => {
 
 const scripts = import.meta.dir;
 /** Started as the first line of `cli.ts` says. */
-export const kirokiu = [process.execPath, "--no-env-file", join(scripts, "../../src/cli.ts")];
+export const kirokiu = [...bunAlone, join(scripts, "../../src/cli.ts")];
 
 export class World {
   readonly home = realpathSync(mkdtempSync(join(tmpdir(), "kirokiu test ")));

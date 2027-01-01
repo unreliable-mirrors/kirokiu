@@ -1,6 +1,10 @@
-#!/usr/bin/env -S bun --no-env-file
-// Without the flag above, Bun would load the .env of whatever folder kirokiu is called from,
-// and the command that kirokiu runs would get settings that its caller doesn't have.
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null\c --config=\\.\NUL --tsconfig-override=\\.\NUL
+// Bun would use the .env, bunfig.toml and tsconfig.json of whatever folder kirokiu is called from. They can run code
+// in here, or stop it, and the command that kirokiu runs would get settings that its caller doesn't have. So it reads
+// empty ones. What is always empty has another name on Windows, and there is only this one line for all systems:
+// - On macOS and Linux `env` stops reading at `\c`.
+// - On Windows kirokiu.exe passes everything on, and of two flags with the same name Bun takes the last one.
+// The same for what kirokiu starts itself: `bunAlone` in platform/detached.ts.
 
 import { version } from "../package.json";
 import { help, parseInput, table, wantsHelp } from "./command.ts";
