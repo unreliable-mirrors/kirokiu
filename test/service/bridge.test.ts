@@ -101,6 +101,16 @@ test("the file of a living process is never deleted, however old it is", () => {
   expect([a.state, ...desk.files()]).toEqual(["waiting", null, "b"]);
 });
 
+test("a process id counts also if more stands behind it on its line, as some older scripts write it", () => {
+  using desk = new BridgeDesk(1);
+  desk.write("slot-1", "77 some tests\n", 60_000);
+  const run = desk.ours("a");
+  desk.pass(20_000);
+  expect(desk.older.read("slot-1")?.text).toBe("77 some tests\n");
+  expect(run.state).toBe("waiting");
+  expect(desk.turns.view().older!.holders).toMatchObject([{ pid: 77, label: "some tests" }]);
+});
+
 test("a file without a process id counts as taken for 10 s after its last change, and then as free", () => {
   using desk = new BridgeDesk(1);
   desk.write("slot-1", "");

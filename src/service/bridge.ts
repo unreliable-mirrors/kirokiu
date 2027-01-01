@@ -372,8 +372,10 @@ export class Bridge {
       const since = statSync(this.#path(file)).mtimeMs;
       const text = readFileSync(this.#path(file), "utf8");
       const [first = "", second = ""] = text.replace(/^\uFEFF/, "").split(/\r?\n/);
-      const pid = /^\s*\d{1,10}\s*$/.test(first) ? Number(first) : 0;
-      return { pid: pid > 0 && pid < 2 ** 31 ? pid : null, label: oneLine(second), since, text };
+      // Some older scripts write more behind the id on the same line. It is theirs all the same.
+      const [, id = "0", behind = ""] = /^\s*(\d+)(.*)$/.exec(first) ?? [];
+      const pid = Number(id);
+      return { pid: pid > 0 && pid < 2 ** 31 ? pid : null, label: oneLine(second || behind), since, text };
     } catch (error) {
       if (codeOf(error) === "ENOENT") return null;
       throw error;
