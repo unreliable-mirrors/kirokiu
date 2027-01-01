@@ -6,9 +6,11 @@ import { loadConfig, type Config } from "../config.ts";
 import { KirokiuError } from "../errors.ts";
 import { endLeftovers } from "../platform/leftovers.ts";
 import { freeMemoryGiB } from "../platform/memory.ts";
+import { readPower, type Power } from "../platform/power.ts";
 import { isGone, lives, thisProcess } from "../platform/process.ts";
 import type { Computer } from "../scheduler/types.ts";
 import { refreshCopies } from "../setup/copies.ts";
+import { Awake } from "./awake.ts";
 import { Bridge, usualBridge, type BridgeSettings } from "./bridge.ts";
 import { answers } from "./client.ts";
 import { learnedCosts } from "./costs.ts";
@@ -32,6 +34,8 @@ export interface Surroundings {
   computer(): Computer;
   /** Where the older queue is, or null if the bridge is off. */
   bridge(config: Config): BridgeSettings | null;
+  /** Of the battery, or null without one. */
+  power(): Promise<Power | null>;
 }
 
 const usual: Surroundings = {
@@ -39,6 +43,7 @@ const usual: Surroundings = {
   tickMs: 2_000,
   computer: () => ({ processors: availableParallelism(), freeMemoryGiB: freeMemoryGiB() }),
   bridge: usualBridge,
+  power: readPower,
 };
 
 const day = 24 * 60 * 60 * 1000;
@@ -101,10 +106,12 @@ export async function runService(home: string, log: Log, surroundings = usual): 
     removeOldLogs(logs, config.keepLogsDays, cleanedAt, turns.ids);
   };
   const record = makeRecorder(store, () => ({ running: turns.count("running"), waiting: turns.count("waiting") }));
+  const awake = config.keepAwake ? new Awake({ power: surroundings.power, log }) : null;
   const beginning = setTimeout(() => guard(log, () => turns.begin()), beginningMs);
   const tick = setInterval(() => {
     guard(log, () => turns.check());
     guard(log, () => turns.schedule());
+    void awake?.look(turns.count("running") > 0);
     guard(log, record);
     guard(log, clean);
   }, tickMs);

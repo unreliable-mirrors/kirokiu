@@ -19,6 +19,9 @@ const open = () =>
     TerminateProcess: { args: ["i64", "u32"], returns: "i32" },
     ExitProcess: { args: ["u32"], returns: "void" },
     QueryInformationJobObject: { args: ["i64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
+    PowerCreateRequest: { args: ["ptr"], returns: "i64" },
+    PowerSetRequest: { args: ["i64", "i32"], returns: "i32" },
+    GetSystemPowerStatus: { args: ["ptr"], returns: "i32" },
     GlobalMemoryStatusEx: { args: ["ptr"], returns: "i32" },
     CreateProcessW: {
       args: ["ptr", "ptr", "ptr", "ptr", "i32", "u32", "ptr", "ptr", "ptr", "ptr"],

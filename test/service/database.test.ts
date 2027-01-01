@@ -107,3 +107,22 @@ test("the service's log never takes more than twice its limit, and keeps the new
   expect(statSync(path).size + statSync(`${path}.1`).size).toBeLessThan(2 * 2_200);
   expect(readFileSync(path, "utf8")).toEndWith("line 499\n");
 });
+
+test("a database from before sleep was written down: stats read it as it is, and the service takes it further", () => {
+  const path = join(folder, "older.db");
+  const first = new Store(path);
+  const { id } = first.add(newRun("a"));
+  first.update(id, { state: "passed", startedAt: 1, endedAt: 2 });
+  first.close();
+  const database = new Database(path);
+  database.run("ALTER TABLE runs DROP COLUMN slept");
+  database.run("PRAGMA user_version = 1");
+  database.close();
+  const sort = { project: request().project, name: request().name };
+  const reader = new Store(path, 0, "read");
+  expect(reader.lastOf(sort, "time", 10)).toHaveLength(1);
+  reader.close();
+  const writer = new Store(path);
+  expect(writer.lastOf(sort, "time", 10)).toMatchObject([{ id, slept: 0 }]);
+  writer.close();
+});

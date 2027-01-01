@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { engines } from "../../package.json";
 import { defaultConfig, loadConfig } from "../config.ts";
 import { findProjectFile, parseProject } from "../hook/kirokiu-hook.ts";
+import { whyNotAwake } from "../platform/awake.ts";
+import { endsRequestsOnBattery } from "../platform/power.ts";
 import { isOpenToOthers } from "../platform/rights.ts";
 import { otherOlderFolder } from "../service/bridge.ts";
 import { findService } from "../service/client.ts";
@@ -40,6 +42,7 @@ export async function examine(places: Places, folder: string, env: Record<string
     ["PATH", () => inPath(env)],
     ["kirokiu's folder", () => home(places)],
     ["The service", () => service(places)],
+    ["Staying awake", () => awake(places)],
     ["The rules", () => rules(places)],
     ["The hook", () => hook(places, env)],
     ["The bridge", () => bridge(places)],
@@ -139,6 +142,25 @@ function tryPort(port: number): Promise<string | null> {
     server.once("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? error.message));
     server.listen({ port, host: "127.0.0.1", exclusive: true }, () => server.close(() => resolve(null)));
   });
+}
+
+/** It asks the system as the service does, and takes it back at once. */
+function awake(places: Places): Finding[] {
+  let isOn: boolean;
+  try {
+    isOn = loadConfig(places.home).keepAwake;
+  } catch {
+    // Said already.
+    return [];
+  }
+  if (!isOn) return [note("The computer may go to sleep during a run: keepAwake is off in config.json")];
+  const trouble = whyNotAwake("kirokiu doctor: only a try");
+  if (trouble) return [note(`The computer may go to sleep during a run, as the system doesn't let kirokiu prevent it: ${trouble}`)];
+  if (process.platform === "linux") {
+    return [note("While something runs, logind doesn't send the computer to sleep by itself. GNOME and KDE decide on their own, and may do it", "If this computer has such a desktop, and is to work on while nobody is there, ask the user to turn off its automatic suspend")];
+  }
+  const limit = endsRequestsOnBattery() ? ". On battery Windows allows that only for 5 minutes longer than usual" : "";
+  return [right(`While something runs, the computer doesn't go to sleep by itself${limit}`)];
 }
 
 function rules(places: Places): Finding[] {
