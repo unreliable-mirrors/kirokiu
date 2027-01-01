@@ -42,7 +42,7 @@ export interface RunningRun {
 export interface Computer {
   /** Logical processors. */
   processors: number;
-  /** Really free now, whoever uses the rest. Not measured later than the memory of the runs. */
+  /** Really free now, whoever uses the rest. Not measured before the memory of the runs: what they took since would be promised twice. */
   freeMemoryGiB: number;
 }
 
