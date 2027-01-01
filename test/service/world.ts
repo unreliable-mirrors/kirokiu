@@ -149,6 +149,18 @@ export class World {
     }
   }
 
+  /** Those in the database, but not this process, which some tests let ask for a turn itself. */
+  #runners(): ProcessId[] {
+    try {
+      return this.rows()
+        .map(({ pid, processStarted: started }) => ({ pid, started }))
+        .filter(({ pid }) => pid !== process.pid);
+    } catch {
+      // There is no database, or a test has made it one that nobody can read.
+      return [];
+    }
+  }
+
   log(): Promise<string> {
     return Bun.file(join(this.home, "service.log")).text();
   }
@@ -159,13 +171,10 @@ export class World {
     rmSync(join(this.home, "config.json"), { force: true });
     for (const child of this.#processes) child.kill("SIGKILL");
     await Promise.all(this.#processes.map(({ exited }) => exited));
-    for (const child of Object.values(this.children())) {
-      try {
-        if (lives(child)) process.kill(child.pid, "SIGKILL");
-      } catch {
-        // It was just ending.
-      }
-    }
+    // Behind kirokiu.exe, or behind a program that called it, a runner lives on for a moment. It would miss the service
+    // and start a real one.
+    for (const runner of this.#runners()) end(runner);
+    for (const child of Object.values(this.children())) end(child);
     // One that somebody has just started could come later. While the lock is here it can't, and then its home is gone.
     const unlock = await until("the end of the service", () => {
       const service = readLiveService(this.home);
@@ -182,6 +191,14 @@ export class World {
         return false;
       }
     });
+  }
+}
+
+function end(who: ProcessId): void {
+  try {
+    if (lives(who)) process.kill(who.pid, "SIGKILL");
+  } catch {
+    // It was just ending.
   }
 }
 
