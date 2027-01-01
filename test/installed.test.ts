@@ -88,7 +88,7 @@ test.if(!onWindows)("a folder that is gone, or that nobody may enter any more, m
     rmSync(place, { recursive: true, force: true });
     return { exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
   };
-  const run = ["run", "x", "--", "sh", "-c", "echo on"];
+  const run = ["run", "x", "--", "echo", "on"];
   const results = ["rmdir", "chmod 0"].map((before) => [call(before, "--version"), call(before, ...run)]);
   const fine = [{ exitCode: 0, stdout: `${version}\n`, stderr: "" }, { exitCode: 0, stdout: "on\n", stderr: "" }];
   expect(results).toEqual([fine, fine]);
