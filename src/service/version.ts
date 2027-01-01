@@ -5,7 +5,7 @@
 // they aren't what it started with, it was updated in its place, even if nobody raised the version. Only the service
 // looks at that, and the next one starts from the files as they are now, so that ends at once too.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { version } from "../../package.json";
 import { oldestProtocol, protocol, type Hello, type Welcome } from "./protocol.ts";
@@ -19,6 +19,8 @@ export function readInstallation(folder = root): string | null {
   try {
     const hash = new Bun.CryptoHasher("sha256");
     const files = [...new Bun.Glob("src/**/*").scanSync({ cwd: folder }), "package.json"].sort();
+    // A new service also renews the copy of the rules that agents read.
+    if (existsSync(join(folder, "SOP.md"))) files.push("SOP.md");
     for (const file of files) hash.update(`${file}\0`).update(readFileSync(join(folder, file))).update("\0");
     return hash.digest("hex");
   } catch {

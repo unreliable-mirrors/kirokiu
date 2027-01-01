@@ -8,6 +8,7 @@ import { endLeftovers } from "../platform/leftovers.ts";
 import { freeMemoryGiB } from "../platform/memory.ts";
 import { isGone, lives, thisProcess } from "../platform/process.ts";
 import type { Computer } from "../scheduler/types.ts";
+import { refreshCopies } from "../setup/copies.ts";
 import { Bridge, usualBridge, type BridgeSettings } from "./bridge.ts";
 import { answers } from "./client.ts";
 import { learnedCosts } from "./costs.ts";
@@ -50,6 +51,7 @@ export async function runService(home: string, log: Log, surroundings = usual): 
   if (!unlock) return;
 
   // From here on it is the only one.
+  guard(log, () => refreshCopies(home));
   const config = loadConfig(home);
   const logs = files.logsFolder(home);
   const store = new Store(files.databaseFile(home), highestLogged(logs));
