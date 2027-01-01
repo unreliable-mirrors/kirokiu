@@ -146,6 +146,21 @@ describe("the launcher of examples/, as a project calls it", () => {
     expect(await run.exited).toBe(143);
   }, 30_000);
 
+  test("ending it by force alone ends kirokiu and the command too", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const command = [process.execPath, join(import.meta.dir, "runner/child.ts"), "tree"];
+    const more = { ...env, ...ways["through kirokiu"], KIROKIU_RUN: undefined, KIROKIU_HOME: world.home };
+    const run = world.spawn([process.execPath, launcher, "x", "--", ...command], more);
+    const all = await until("the tree", () => {
+      const { command, child } = world.children();
+      return command && child && [command, child];
+    });
+    process.kill(run.pid, "SIGKILL");
+    await until("their end", () => !all.some(lives));
+    await until("the free turn", () => world.rows()[0]!.state !== "running");
+  }, 30_000);
+
   // On Windows a console sends Ctrl+C to everybody in it, and on the others only the launcher gets the signal here.
   const signals = process.platform === "win32" ? [["Ctrl+C", 130]] as const : [["SIGINT", 130], ["SIGTERM", 143]] as const;
   for (const [signal, exitCode] of signals) {

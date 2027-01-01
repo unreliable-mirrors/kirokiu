@@ -9,6 +9,9 @@ if (!isCI && !Bun.which(program)) {
   console.error("This has to wait for its turn, but kirokiu isn't installed. Nothing was run. Install it, and try again:\n  bun install -g github:unreliable-mirrors/kirokiu\n  kirokiu setup");
   process.exit(127);
 }
+// Here this becomes kirokiu. Otherwise whoever ends this process by force would leave kirokiu and its command behind.
+// Windows has no such thing, and there what Bun started ends with it.
+if (!isCI && process.platform !== "win32") process.execve!(Bun.which(program)!, [program, ...args], process.env);
 const child = Bun.spawn([program, ...args], { stdio: ["inherit", "inherit", "inherit"] });
 // Windows tells the child by itself, and would end it by force here.
 const pass = (signal: NodeJS.Signals) => process.platform === "win32" || child.kill(signal);
