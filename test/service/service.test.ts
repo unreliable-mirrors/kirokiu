@@ -156,6 +156,17 @@ describe.concurrent("the service", () => {
     }
   }, 60_000);
 
+  test("a name or a command that is far too long is cut, and the run gets its turn", async () => {
+    await using world = await World.open();
+    const long = "\u0001".repeat(500_000);
+    const command = [long, ...Array.from({ length: 100_000 }, () => "")];
+    const texts = { name: long, project: long, folder: long, branch: long, commit: long, requester: long };
+    const turn = new Turn(request({ ...texts, command }), { home: world.home, script });
+    await turn.granted;
+    expect(world.rows()[0]!.name).toBe(`${long.slice(0, 4_000)}…`);
+    expect(await turn.end({ result: "passed", exitCode: 0 })).toBe(true);
+  }, 60_000);
+
   test("a second service ends by itself, even if the settings name another port by now", async () => {
     await using world = await World.open();
     const { pid } = await world.service();
