@@ -24,6 +24,8 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - if: always()
+        run: bun scripts/break.ts
 
   # A clean computer: kirokiu comes from GitHub, as for everybody, and is called from another folder.
   # The checkout is only for the script that looks at the result, and for what it compares with.
