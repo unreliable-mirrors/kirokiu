@@ -110,6 +110,20 @@ describe.concurrent("kirokiu hold", () => {
     }, 60_000);
   }
 
+  test.if(!onWindows)("Ctrl+C that ends its caller first is no success", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    world.spawn(child("caller", "pipe-detached", ...kirokiu, "hold", "x"));
+    await isRunning(world, 1);
+    const { caller } = await until("the caller", () => world.children().caller && world.children());
+    const hold = idOf(world, 1);
+    process.kill(caller!.pid, "SIGKILL");
+    await Bun.sleep(150);
+    process.kill(hold.pid, "SIGINT");
+    await until("the end of the hold", () => !lives(hold));
+    expect(world.rows()).toMatchObject([{ state: "stopped", exitCode: 130 }]);
+  }, 60_000);
+
   test("the service is killed: it keeps its turn, and the next service hears its end", async () => {
     await using world = await World.open();
     const { pid } = await world.readyService();

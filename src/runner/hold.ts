@@ -27,17 +27,15 @@ export interface HoldOrder {
 const noNumber = "0";
 
 const lookEveryMs = 500;
+/** How long a signal may take that reached the caller too. */
+const signalMs = 1_000;
 
 /** Returns the exit code. */
 export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
   const stop = new Stop();
   const worker = pid === undefined ? findCaller() : identify(pid);
   if (pid !== undefined && !worker) throw new UsageError(`There is no process ${pid}`);
-  const over = Promise.race([
-    stop.asked.then(() => "stopped" as const),
-    inputEnd().then(() => "let go" as const),
-    endOf(worker).then(() => "stopped" as const),
-  ]);
+  const over = untilOver(worker, stop);
 
   if (isFree(process.env)) {
     // The number of the turn that this is a part of, so that what the caller starts is a part of it too.
@@ -80,6 +78,19 @@ export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
   }
   await atMost(stoppedMs, turn.end({ result: "stopped", exitCode: stop.exitCode }));
   return stop.exitCode ?? exitCodes.failed;
+}
+
+async function untilOver(worker: ProcessId | null, stop: Stop): Promise<"let go" | "stopped"> {
+  const first = await Promise.race([
+    stop.asked.then(() => "stopped" as const),
+    inputEnd().then(() => "let go" as const),
+    endOf(worker).then(() => "stopped" as const),
+  ]);
+  if (first === "stopped") return first;
+  // Ctrl+C reaches the caller too, and its end closes the input. That may be here before the signal is.
+  await atMost(50, stop.asked);
+  if (worker && !lives(worker)) await atMost(signalMs, stop.asked);
+  return stop.exitCode === null ? "let go" : "stopped";
 }
 
 /** The only thing that is ever printed there. False if nobody can hear it. */

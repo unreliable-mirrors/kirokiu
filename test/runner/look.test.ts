@@ -46,6 +46,22 @@ describe.concurrent("kirokiu queue", () => {
     });
   }, 60_000);
 
+  test("shows who has a place in the older queue, and that it is another one than here", async () => {
+    await using world = await World.open();
+    const queue = world.bridge(1);
+    const theirs = world.older(queue, "theirs");
+    await theirs.hears("granted");
+    const service = await world.readyService();
+    await until("their place", async () => (await service.queue()).older!.holders.length === 1);
+    const { stdout } = await world.kirokiu("queue");
+    const [first, second, ...others] = stdout.trimEnd().split("\n");
+    expect(first).toBe("theirs, at place 1 of the older queue for less than a minute");
+    expect(second).toStartWith(`The service looks for the older queue in ${queue.folder}, but from here it is in `);
+    expect(others).toEqual([]);
+    const { older } = JSON.parse((await world.kirokiu("queue", "--json")).stdout);
+    expect(older).toMatchObject({ folder: queue.folder, places: 1, holders: [{ place: 1, label: "theirs" }], troubles: [second] });
+  }, 60_000);
+
   test("if the service can't be asked it says so and fails, and never shows an empty queue", async () => {
     await using world = await World.open();
     const { port } = JSON.parse(readFileSync(join(world.home, "config.json"), "utf8"));

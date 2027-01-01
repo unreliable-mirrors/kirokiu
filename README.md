@@ -34,7 +34,7 @@ What it will do besides: `kirokiu open` for the dashboard.
 - **Inside another run** (`KIROKIU_RUN` is set) **and on CI** (`CI` is set, and isn't `false` or `0`) it runs the command at once, without the service and without a log of its own.
 
 ## Looking at the queue
-`kirokiu queue [--json]` has one line for each run: first those that run, and then those that wait, the next one first. **If the service can't be asked it says so and ends with 69,** and its output is empty: no answer never looks like an empty queue. If no service runs it starts one, as runs go on without it, and only the service can tell which ones still live.
+`kirokiu queue [--json]` has one line for each run: first those that run, and then those that wait, the next one first. With the bridge on, those that have a place in the older queue are between them. **If the service can't be asked it says so and ends with 69,** and its output is empty: no answer never looks like an empty queue. If no service runs it starts one, as runs go on without it, and only the service can tell which ones still live.
 
 `--json` gives the same to programs. Something may be added to it, but nothing is renamed or left out, and nothing changes its meaning:
 
@@ -62,7 +62,12 @@ What it will do besides: `kirokiu open` for the dashboard.
       "reasons": [{ "type": "wants-alone", "text": "it wants the computer for itself, and another run goes on" }],
       "expectedStart": 1767262260000
     }
-  ]
+  ],
+  "older": {
+    "folder": "/tmp/heavy-test-slots", "places": 2,
+    "holders": [{ "place": 1, "label": "another game's tests", "pid": 1234, "since": 1767261700000 }],
+    "troubles": []
+  }
 }
 ```
 
@@ -71,7 +76,8 @@ What it will do besides: `kirokiu open` for the dashboard.
 - **`kind`** is `ordinary`, `long` or `alone`. A `hold` has no `command`, as kirokiu doesn't know what its caller does.
 - **`processors` and `memoryGiB` of a run** are what it uses now, and null until that is measured. In `expected` they are what is kept for it.
 - **`place`** is null while a run finds its way back after a restart of the service, and `expectedStart` while it isn't known.
-- **`reasons`:** `type` is one of `paused`, `beginning`, `low-memory`, `alone-runs`, `wants-alone`, `processors`, `memory`, `long-room` and `reserved`. More may come. `text` is for people, and may change.
+- **`reasons`:** `type` is one of `paused`, `beginning`, `low-memory`, `alone-runs`, `wants-alone`, `processors`, `memory`, `long-room`, `reserved`, `places`, `first-place`, `older-wants-alone`, `alone-gathers` and `older-files`. More may come. `text` is for people, and may change.
+- **`older`** is [the older queue](#the-older-queue), and null while `bridge` is off. `holders` are those that have one of its places and aren't runs of kirokiu. `place` is null for one that wants them all. `troubles` are sentences for people.
 
 `kirokiu tail [--all] <id>` prints the last 50 lines of a run, or everything, and then what comes until it ends. It works for one that ended, and for one that still waits it says so and goes on once it starts. The last line on the error output says how the run ended. It ends with 0 if it has shown the output to its end, **whatever the result**, with 1 if there is none to show (it was deleted, or the run is a `hold`), with 66 if there is no such run, and with 69 if the service can't be asked.
 

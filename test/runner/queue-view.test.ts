@@ -45,6 +45,39 @@ test("an empty queue says that it is empty, and a service that has just started 
   expect(queueInWords(view({ beginning: true }))).toMatch(/^The service has just started: .*\nNothing runs, and nothing waits\.\n$/);
 });
 
+const older = {
+  folder: "/tmp/older",
+  places: 2,
+  holders: [
+    { place: 1, label: "another game's tests", pid: 1234, since: now - 3 * minute + 0.4 },
+    { place: null, label: "a\u001b[2J\nb", pid: 1235, since: now - minute },
+  ],
+  trouble: null,
+};
+
+test("one that has a place by the older way is shown, so the queue isn't empty, and its label can't do anything", () => {
+  expect(queueInWords(view({ older }))).toBe(
+    `another game's tests, at place 1 of the older queue for 3 min
+a [2J b, in the older queue, has wanted the computer for itself for 1 min
+`,
+  );
+  expect(queueInWords(view({ older: { ...older, holders: [] } }))).toBe("Nothing runs, and nothing waits.\n");
+  expect(queueAsJson(view({ older })).older!.holders).toEqual([
+    { place: 1, label: "another game's tests", pid: 1234, since: now - 3 * minute },
+    { place: null, label: "a [2J b", pid: 1235, since: now - minute },
+  ]);
+  expect(queueAsJson(view()).older).toBeNull();
+});
+
+test("what is wrong with the older queue's files is said, in words and as JSON", () => {
+  const broken = view({ older: { ...older, holders: [], trouble: { why: "no\nrights", goesWithout: false } } });
+  const lines = queueInWords(broken, "/elsewhere").trimEnd().split("\n");
+  expect(lines).toHaveLength(3);
+  expect(lines[1]).toContain("can't be used: no rights. Nothing starts for now.");
+  expect(lines[2]).toContain("from here it is in /elsewhere");
+  expect(queueAsJson(broken, "/elsewhere").older!.troubles).toEqual(lines.slice(1));
+});
+
 test("a run that takes longer than expected says so, and one that comes back after a restart has no place yet", () => {
   const late = { ...runs, startedAt: now - 20 * minute, expectedEnd: now + 5 * minute };
   expect(queueInWords(view({ running: [late] }))).toContain("for 20 min: longer than the 10 min expected, maybe 5 min more.");
@@ -66,7 +99,7 @@ test("--json keeps the shape that the README promises, with just these names", a
     if (typeof value !== "object" || value === null) return "value";
     return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, name === "command" ? "value" : shape(each)]));
   };
-  const json = queueAsJson(view({ running: [runs], waiting: [waits] }));
+  const json = queueAsJson(view({ running: [runs], waiting: [waits], older }));
   expect(shape(json)).toEqual(shape(shown));
   expect(json.waiting[0]!.reasons).toEqual(shown.waiting[0].reasons);
   expect(json.running[0]).toMatchObject({ id: 41, startedAt: runs.startedAt, expectedEnd: runs.expectedEnd, processors: null });
