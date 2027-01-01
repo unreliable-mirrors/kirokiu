@@ -40,18 +40,21 @@ function overview(sorts: readonly SortStatistics[]): string {
   const rest = sorts.length - mostSorts;
   if (rest > 0) lines.push(`and ${rest} more that ran longer ago`);
   lines.push(`The numbers are of the last ${lastRuns} runs at most; "off" is how far the expectation was from them.`);
+  const hasLetGo = sorts.slice(0, mostSorts).some(({ letGo }) => letGo > 0);
+  if (hasLetGo) lines.push('A hold that let go at once is in "runs" and "waited", and in no other number.');
   return lines.join("\n");
 }
 
 function details(sort: SortStatistics): string {
-  const { project, name, runs, failed, lastAt, ms, msOfWork, processors, memoryGiB, waitedMs } = sort;
+  const { project, name, runs, failed, letGo, lastAt, ms, msOfWork, processors, memoryGiB, waitedMs } = sort;
   const line = (what: string, known: Known | null, write: (value: number) => string, how: string, of?: Measured) => {
     if (!known) return `  ${what.padEnd(12)}not known yet`;
     const expected = of?.off ? `; the expectation was ${off(of)} off` : "";
     return `  ${what.padEnd(12)}${write(known.value)}, ${how} ${known.runs === 1 ? "1 run" : `${known.runs} runs`}${expected}`;
   };
+  const idle = letGo > 0 ? `${letGo} let go at once and don't count, ` : "";
   return [
-    `${project}, ${name}: ${runs} ended, ${failed} of them failed, the last one on ${new Date(lastAt).toLocaleString("sv").slice(0, 16)}`,
+    `${project}, ${name}: ${runs} ended, ${failed} of them failed, ${idle}the last one on ${new Date(lastAt).toLocaleString("sv").slice(0, 16)}`,
     line("time", ms.usual, time, "the median of the last", ms),
     ...(msOfWork ? [line("for 1 work", msOfWork, time, "the median of the last")] : []),
     line("processors", processors.usual, amount, "the median of the last", processors),

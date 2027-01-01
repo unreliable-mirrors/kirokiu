@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { defaultConfig } from "../../src/config.ts";
-import { ordinaryCosts } from "../../src/service/costs.ts";
+import { learnedCosts, ordinaryCosts } from "../../src/service/costs.ts";
 import { Store } from "../../src/service/database.ts";
 import type { RunnerMessage, ServiceMessage, TurnRequest } from "../../src/service/protocol.ts";
 import { Turns, type Runner } from "../../src/service/turns.ts";
+import { addPast } from "./past.ts";
 import { request } from "./request.ts";
 
 /** A service without network, with a clock and processes that the test moves. The computer has room for two. */
@@ -384,4 +385,23 @@ test("a runner hears only what is new", () => {
   a.connect();
   for (let i = 0; i < 5; i++) desk.turns.schedule();
   expect(a.heard).toHaveLength(1);
+});
+
+test("after several holds that let go at once, two heavy runs of their sort still don't go together", () => {
+  for (const hold of [false, true]) {
+    const desk = makeDesk();
+    desk.costs = learnedCosts(desk.config, desk.store);
+    desk.turns.begin();
+    for (let i = 0; i < 3; i++) addPast(desk.store, { hold, processors: 7, memoryGiB: 20 });
+    for (let i = 0; i < 10; i++) {
+      const light = makeRunner(desk, `light ${i}`, 10 + i, { name: "test", hold: true });
+      light.connect();
+      desk.turns.use(light.id, { processors: 0.1, memoryGiB: 0.1, processorSeconds: 0.1 });
+      desk.time += 300;
+      light.end("passed", null);
+    }
+    const heavy = [1, 2, 3].map((pid) => makeRunner(desk, `heavy ${pid}`, pid, { name: "test", hold }));
+    for (const runner of heavy) runner.connect();
+    expect(heavy.map((runner) => runner.last().type)).toEqual(["granted", "waiting", "waiting"]);
+  }
 });

@@ -14,6 +14,7 @@ export interface Past {
   processors?: number | null;
   memoryGiB?: number | null;
   work?: number | null;
+  hold?: boolean;
   waitedMinutes?: number;
   expected?: { processors: number; memoryGiB: number; ms: number };
 }
@@ -21,14 +22,14 @@ export interface Past {
 let at = 1_700_000_000_000;
 
 export function addPast(store: Store, past: Past = {}): RunRow {
-  const { name = "test", project = "a game", state = "passed", minutes = 10, processors = 2, memoryGiB = 3, work = null } = past;
-  const { waitedMinutes = 1, expected = { processors: 4, memoryGiB: 6, ms: 10 * minute } } = past;
+  const { name = "test", project = "a game", state = "passed", minutes = 10, processors = 2, memoryGiB = 3 } = past;
+  const { work = null, hold = false, waitedMinutes = 1, expected = { processors: 4, memoryGiB: 6, ms: 10 * minute } } = past;
   at += 1000 * minute;
   const startedAt = at + waitedMinutes * minute;
   const row = store.add({
     id: null,
     key: crypto.randomUUID(),
-    request: request({ name, project, work }),
+    request: request({ name, project, work, hold }),
     process: { pid: 1, started: "then" },
     askedAt: at,
     startedAt,
