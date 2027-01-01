@@ -4,7 +4,7 @@
 // empty ones. What is always empty has another name on Windows, and there is only this one line for all systems:
 // - macOS itself stops reading it at `#`, and `env` on Linux at `\c`. The flag around them is there only for that.
 // - On Windows kirokiu.exe passes everything on, and of two flags with the same name Bun takes the last one.
-// What kirokiu starts itself gets the same: `bunAlone` in platform/detached.ts.
+// What kirokiu starts itself gets the same: `aloneFlags` in platform/detached.ts.
 
 import { version } from "../package.json";
 import { help, parseInput, table, wantsHelp } from "./command.ts";

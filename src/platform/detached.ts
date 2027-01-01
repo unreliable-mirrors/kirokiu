@@ -18,10 +18,10 @@ const apart = { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: t
 
 const empty = process.platform === "win32" ? "\\\\.\\NUL" : "/dev/null";
 
-/** Bun without the .env, bunfig.toml and tsconfig.json of its working folder, as in the first line of `cli.ts`. */
-export const bunAlone = [process.execPath, "--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`];
+/** With these Bun uses no .env, bunfig.toml and tsconfig.json of its working folder, as in the first line of `cli.ts`. */
+export const aloneFlags = ["--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`];
 
-const commandOf = ({ script, args }: Program) => [...bunAlone, script, ...args];
+const commandOf = ({ script, args }: Program) => [process.execPath, ...aloneFlags, script, ...args];
 
 export async function startDetached(program: Program): Promise<void> {
   const step = { script: join(import.meta.dir, "detached-step.ts"), args: [program.script, ...program.args] };

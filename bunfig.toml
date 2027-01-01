@@ -1,0 +1,3 @@
+[test]
+# No test may reach the user's own Claude Code or the real queue, also if it forgets to say where to look.
+preload = ["./test/nowhere.ts"]
