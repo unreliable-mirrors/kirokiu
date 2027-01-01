@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stayAwake, whyNotAwake } from "../../src/platform/awake.ts";
+import { whyNotAwake } from "../../src/platform/awake.ts";
 import { ofPmset, ofSupplies, ofWindows, type Power } from "../../src/platform/power.ts";
 import { Awake } from "../../src/service/awake.ts";
 import { powerFile } from "./power-file.ts";
@@ -13,7 +13,8 @@ import { kirokiu, until, World } from "./world.ts";
 
 const stay = [process.execPath, "-e", "await Bun.sleep(40_000)"];
 const isAwake = (pid: number) => until("the request", () => keepsAwake(pid));
-const maySleep = (pid: number) => until("the end of the request", async () => !(await keepsAwake(pid)));
+/** Sooner than a run or a helper that was forgotten would end by itself. */
+const maySleep = (pid: number) => until("the end of the request", async () => !(await keepsAwake(pid)), 10_000);
 /** For many looks of the service, which has one every 0.1 s here. */
 const staysAsleep = async (pid: number) => {
   for (let i = 0; i < 5; i++) {
@@ -172,17 +173,17 @@ test("a system that refuses, at once or later, is named once in the log and aske
 });
 
 test.if(process.platform === "linux")("without systemd-inhibit it says why, and nothing fails", async () => {
-  const path = process.env.PATH;
-  process.env.PATH = "/nowhere";
-  try {
-    expect(whyNotAwake("x")).toContain("systemd-inhibit");
-    const { world, look } = makeAwake();
-    Object.assign(world, { stayAwake });
-    expect(await look(true)).toBe(0);
-    expect(world.logged).toHaveLength(1);
-  } finally {
-    process.env.PATH = path;
-  }
+  const source = (name: string) => JSON.stringify(join(import.meta.dir, "../../src", name));
+  // In a process of its own, as Bun looks for programs in the PATH that it was started with.
+  const script = `
+    const { whyNotAwake } = await import(${source("platform/awake.ts")});
+    const { Awake } = await import(${source("service/awake.ts")});
+    console.log(whyNotAwake("x"));
+    await new Awake({ power: async () => null, log: console.log }).look(true);`;
+  const child = Bun.spawn([process.execPath, "-e", script], { env: { PATH: "/nowhere" }, stdout: "pipe" });
+  const lines = (await new Response(child.stdout).text()).trim().split("\n");
+  expect(await child.exited).toBe(0);
+  expect(lines).toEqual([expect.stringContaining("systemd-inhibit"), `The computer may go to sleep during a run: ${lines[0]}`]);
 });
 
 describe("the battery", () => {
