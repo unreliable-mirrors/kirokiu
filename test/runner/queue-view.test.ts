@@ -34,7 +34,7 @@ const view = (given: Partial<QueueView> = {}): QueueView => ({ now, beginning: f
 
 test("one line for each run: since when, how long still, who asked, and for one that waits its place, reason and start", () => {
   expect(queueInWords(view({ running: [runs], waiting: [waits] }))).toBe(
-    `run 41 "test" of a-game runs since 14:14, for 6 min: about 4 min left. Asked by me
+    `run 41 "test" of a-game runs since 14:14, for 6 min: about 4 min left. Asked by me, in /home/me/a-game
 run 42 "benchmark" of a-game (--alone) waits at place 1: it wants the computer for itself, and another run goes on. Expected start: about 14:24, in 4 min. In /home/me/a-game
 `,
   );

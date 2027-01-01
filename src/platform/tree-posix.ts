@@ -5,8 +5,10 @@ import { closeSync, fstatSync, writeSync } from "node:fs";
 import { exitCodes, KirokiuError } from "../errors.ts";
 import { endLeftovers } from "./leftovers.ts";
 import { makePipe } from "./posix.ts";
+import { ProcessMeter } from "./process-meter.ts";
 import { refused, type Program } from "./program.ts";
 import { graceMs, type Chunks, type Start, type Started, type Tree } from "./tree.ts";
+import type { TreeUse } from "./tree-use.ts";
 
 /** The run whose KIROKIU_RUN and KIROKIU_HOME the command gets, if nobody else has them. */
 export interface Mark {
@@ -17,6 +19,9 @@ export interface Mark {
 export class TreeOnPosix implements Tree {
   readonly #mark: Mark | null;
   #group: number | null = null;
+  /** Made when somebody asks first: nothing may come between the start of the command and that of the watchdog. */
+  #meter: ProcessMeter | null = null;
+  #endedSeconds: () => number | null = () => null;
   /** The end of the watchdog's pipe that closes with this process. */
   #leash: number | null = null;
 
@@ -55,6 +60,10 @@ export class TreeOnPosix implements Tree {
         exitCodes.system,
       );
     }
+    this.#endedSeconds = () => {
+      const used = child.resourceUsage()?.cpuTime.total;
+      return used === undefined ? null : Number(used) / 1e6;
+    };
     return {
       pid: child.pid,
       exitCode: child.exited,
@@ -65,16 +74,28 @@ export class TreeOnPosix implements Tree {
 
   async end(): Promise<void> {
     if (this.#group === null) return;
+    try {
+      // What is left takes its time with it.
+      this.#meter?.look();
+    } catch {
+      // Ending it matters more.
+    }
     const giveUpAt = Date.now() + graceMs;
     let lives = signal(this.#group, "SIGTERM");
     while (lives && Date.now() < giveUpAt) {
       await Bun.sleep(5);
       lives = signal(this.#group, 0);
     }
-    if (lives) signal(this.#group, "SIGKILL");
+    if (lives) {
+      signal(this.#group, "SIGKILL");
+      // It takes them a moment to be gone. Where nobody buries orphans, as in some containers, they never are.
+      const killedAt = Date.now();
+      while (signal(this.#group, 0) && Date.now() < killedAt + 500) await Bun.sleep(5);
+    }
     if (this.#mark) endLeftovers(this.#mark.run, this.#mark.home);
     // From here on the number may belong to another group.
     this.#group = null;
+    this.#meter?.close();
     if (this.#leash !== null) {
       try {
         writeSync(this.#leash, "\n");
@@ -84,6 +105,15 @@ export class TreeOnPosix implements Tree {
       closeSync(this.#leash);
       this.#leash = null;
     }
+  }
+
+  use(): TreeUse {
+    if (!this.#meter) {
+      const group = this.#group ?? 0;
+      this.#meter = new ProcessMeter({ pid: group, group, mark: this.#mark, endedSeconds: this.#endedSeconds });
+      if (this.#group === null) this.#meter.close();
+    }
+    return this.#meter.look();
   }
 
   /** Nothing is in the way here: the service is started in a session of its own. */

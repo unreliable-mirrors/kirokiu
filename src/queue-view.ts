@@ -39,8 +39,9 @@ type Shown = RunningView | WaitingView;
 const title = ({ id, name, project, kind }: Shown) =>
   `run ${id} "${oneLine(name)}" of ${oneLine(project)}${kind === "ordinary" ? "" : ` (--${kind})`}`;
 
-/** Who asked, or else the folder, which mostly tells it too. */
-const origin = ({ requester, folder }: Shown) => (requester === null ? `In ${oneLine(folder)}` : `Asked by ${oneLine(requester)}`);
+/** The folder too, as two agents of one kind have the same name. */
+const origin = ({ requester, folder }: Shown) => 
+  requester === null ? `In ${oneLine(folder)}` : `Asked by ${oneLine(requester)}, in ${oneLine(folder)}`;
 
 /** A name may hold anything, and must not look like another line or do something to a terminal. */
 const clean = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ");

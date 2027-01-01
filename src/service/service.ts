@@ -10,12 +10,13 @@ import { isGone, lives, thisProcess } from "../platform/process.ts";
 import type { Computer } from "../scheduler/types.ts";
 import { Bridge, usualBridge, type BridgeSettings } from "./bridge.ts";
 import { answers } from "./client.ts";
-import { ordinaryCosts } from "./costs.ts";
+import { learnedCosts } from "./costs.ts";
 import { Store } from "./database.ts";
 import * as files from "./files.ts";
 import { takeLock } from "./lock.ts";
 import type { Log } from "./log.ts";
 import { protocol } from "./protocol.ts";
+import { makeRecorder } from "./recorder.ts";
 import { highestLogged, removeOldLogs } from "./run-logs.ts";
 import { guard, openServer, type Desk, type OpenServer } from "./server.ts";
 import { Turns } from "./turns.ts";
@@ -57,7 +58,7 @@ export async function runService(home: string, log: Log, surroundings = usual): 
   const turns = new Turns({
     store,
     config,
-    costs: ordinaryCosts(config),
+    costs: learnedCosts(config, store),
     now: Date.now,
     computer,
     lives,
@@ -97,10 +98,12 @@ export async function runService(home: string, log: Log, surroundings = usual): 
     store.removeOld(cleanedAt);
     removeOldLogs(logs, config.keepLogsDays, cleanedAt, turns.ids);
   };
+  const record = makeRecorder(store, () => ({ running: turns.count("running"), waiting: turns.count("waiting") }));
   const beginning = setTimeout(() => guard(log, () => turns.begin()), beginningMs);
   const tick = setInterval(() => {
     guard(log, () => turns.check());
     guard(log, () => turns.schedule());
+    guard(log, record);
     guard(log, clean);
   }, tickMs);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => ended.resolve(signal));

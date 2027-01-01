@@ -4,7 +4,7 @@ One queue for all the heavy work that coding agents start on a computer.
 
 Several agents in several projects each run their test suites, and together they use up the processor and the memory: tests pass their time limits, and agents get stuck. With kirokiu every heavy command asks for a turn. Kirokiu learns what each one costs, runs as many at once as really fit, and shows it all on a local dashboard.
 
-**Status: the queue works, and it has learned nothing yet.** `kirokiu run` and `hold` wait for their turn, and `queue`, `tail` and `wait` look at what goes on. But every run counts as 4 processors, 6 GiB and 10 minutes, so the expected times are rough. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. The other commands say that they don't exist yet, and fail, and there is no dashboard. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
+**Status: the queue works, and there is no dashboard yet.** `kirokiu run` and `hold` wait for their turn, `queue`, `tail` and `wait` look at what goes on, and `stats` shows what each sort of run costs, which kirokiu learns by itself. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. The other commands say that they don't exist yet, and fail. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
 
 ```sh
 bun install -g github:unreliable-mirrors/kirokiu    # needs Bun 1.5 or newer
@@ -15,6 +15,7 @@ kirokiu run test -- bun run test     # waits for its turn, then runs
 kirokiu queue                        # who runs, who waits, and why
 kirokiu tail 42                      # follows the output of any run
 kirokiu wait 42                      # ends when it does, with its exit code
+kirokiu stats                        # what each sort of run costs
 ```
 
 What it will do besides: `kirokiu open` for the dashboard.
@@ -149,6 +150,33 @@ hold.stdin.end(); // Frees the turn.
 await hold.exited;
 process.exit(exitCode);
 ```
+
+## What a run costs
+Runs with the same name in the same project are of the same sort. The project is the name of the git remote, or else of the folder. Kirokiu measures each run with everything that it starts, and expects of the next one of its sort:
+
+- **Memory:** the highest peak of the last 10 runs, plus 10%.
+- **Processors:** what three out of four of the last 10 stayed under, on average over the run.
+- **Time:** the median of the last 10 that passed. With `--work N`, for each unit of work.
+- **With fewer than 3 runs that passed,** at least 4 processors and 6 GiB, and 10 minutes if none has passed yet.
+
+Failed runs count for memory and processors, and runs that were stopped only for memory, and both only if they needed more than those that passed. On Windows the peak is exact; on macOS and Linux one that lasts less than 2 seconds may be missed. Measuring takes less than 1% of one processor.
+
+`kirokiu stats` shows the sorts that ran last, and `kirokiu stats <name>` tells more about one. Both read only what is written down, and need no service.
+
+## Who asked
+Each run is kept with who asked for it: `--by`, or else the agent whose environment it is, or else the folder of the worktree. These variables tell the agent, the first one that is set:
+
+| Variable | Agent | Known from |
+|---|---|---|
+| `CODEX_THREAD_ID` | Codex | its source |
+| `GEMINI_CLI` | Gemini CLI | its documentation |
+| `CURSOR_AGENT` | Cursor | [detect-agent](https://github.com/vercel/vercel/tree/main/packages/detect-agent) |
+| `COPILOT_CLI` | GitHub Copilot | detect-agent |
+| `OPENCODE` | OpenCode | detect-agent |
+| `CLAUDECODE` | Claude Code | [its documentation](https://code.claude.com/docs/en/env-vars), and tried |
+| `AI_AGENT` | the name in it | Claude Code sets it too, and others may |
+
+Only the name is kept, and never the value of another variable, such as the number of a session or a token. Two agents of the same kind look the same, apart from their folder: use `--by` to tell them apart.
 
 ## Settings
 Everything that kirokiu keeps is in `~/.kirokiu/`, or in the folder that `KIROKIU_HOME` names. Settings go in `config.json` there. All are optional, and these are the defaults:

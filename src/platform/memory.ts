@@ -2,33 +2,88 @@
 
 import { dlopen, ptr } from "bun:ffi";
 import { readFileSync } from "node:fs";
-import { freemem } from "node:os";
+import { freemem, totalmem } from "node:os";
+import { dirname, join } from "node:path";
 import { kernel32 } from "./windows.ts";
 
 const GiB = 2 ** 30;
 
-export function freeMemoryGiB(): number {
-  return (freeOnThisSystem() ?? freemem()) / GiB;
+export interface Memory {
+  /** What may still be given to somebody. */
+  freeGiB: number;
+  /** Physical memory that is in use and can't be taken back. */
+  inUseGiB: number;
 }
 
-function freeOnThisSystem(): number | null {
-  if (process.platform === "win32") return freeOnWindows();
-  return process.platform === "darwin" ? freeOnMac() : freeOnLinux();
+interface Bytes {
+  free: number;
+  inUse: number;
+}
+
+export function readMemory(): Memory {
+  const { free, inUse } = ofThisSystem() ?? { free: freemem(), inUse: totalmem() - freemem() };
+  return { freeGiB: Math.max(0, free) / GiB, inUseGiB: Math.max(0, inUse) / GiB };
+}
+
+export const freeMemoryGiB = (): number => readMemory().freeGiB;
+
+function ofThisSystem(): Bytes | null {
+  if (process.platform === "win32") return onWindows();
+  return process.platform === "darwin" ? onMac() : onLinux();
 }
 
 /** Windows refuses memory when it has promised all it can, even if some is free. So the lower of the two counts. */
-function freeOnWindows(): number | null {
+function onWindows(): Bytes | null {
   const status = new DataView(new ArrayBuffer(64));
   status.setUint32(0, status.byteLength, true);
   if (!kernel32().GlobalMemoryStatusEx(ptr(status))) return null;
-  const physical = Number(status.getBigUint64(16, true));
-  const promisable = Number(status.getBigUint64(32, true));
-  return Math.min(physical, promisable);
+  const at = (offset: number) => Number(status.getBigUint64(offset, true));
+  const [total, physical, promisable] = [at(8), at(16), at(32)];
+  return { free: Math.min(physical, promisable), inUse: total - physical };
 }
 
-function freeOnLinux(): number | null {
-  const available = readFileSync("/proc/meminfo", "latin1").match(/^MemAvailable:\s+(\d+) kB/m);
-  return available ? Number(available[1]) * 1024 : null;
+/** In a container, or wherever else a limit is set, what is left up to that limit counts, if it is less. */
+function onLinux(): Bytes | null {
+  const info = readText("/proc/meminfo") ?? "";
+  const of = (name: string) => Number(info.match(new RegExp(`^${name}:\\s+(\\d+) kB`, "m"))?.[1] ?? NaN) * 1024;
+  const computer = { free: of("MemAvailable"), inUse: of("MemTotal") - of("MemAvailable") };
+  if (Number.isNaN(computer.inUse)) return null;
+  return limits().reduce((least, limit) => (limit.free < least.free ? limit : least), computer);
+}
+
+/** Of each control group that this process is in, from the inner one to the outer ones. */
+function limits(): Bytes[] {
+  const groups = readText("/proc/self/cgroup") ?? "";
+  const found: Bytes[] = [];
+  const look = (root: string, path: string | undefined, [limitFile, useFile, cache]: readonly [string, string, string]) => {
+    for (let inner = path; inner !== undefined; inner = inner === "/" ? undefined : dirname(inner)) {
+      const folder = join(root, inner);
+      const limit = Number(readText(join(folder, limitFile)) ?? NaN);
+      const used = Number(readText(join(folder, useFile)) ?? NaN);
+      // "max" isn't a number either.
+      if (Number.isNaN(limit) || Number.isNaN(used)) continue;
+      // Files that were read are in it too, and those not used lately are taken back first.
+      const stat = readText(join(folder, "memory.stat")) ?? "";
+      const inUse = used - Number(stat.match(new RegExp(`^${cache} (\\d+)$`, "m"))?.[1] ?? 0);
+      found.push({ free: limit - inUse, inUse });
+    }
+  };
+  look("/sys/fs/cgroup", groups.match(/^0::(\/.*)$/m)?.[1], ["memory.max", "memory.current", "inactive_file"]);
+  // The older version of control groups.
+  look("/sys/fs/cgroup/memory", groups.match(/^\d+:(?:.*,)?memory(?:,.*)?:(\/.*)$/m)?.[1], [
+    "memory.limit_in_bytes",
+    "memory.usage_in_bytes",
+    "total_inactive_file",
+  ]);
+  return found;
+}
+
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "latin1");
+  } catch {
+    return null;
+  }
 }
 
 function openMac() {
@@ -44,12 +99,17 @@ function openMac() {
 }
 let mac: ReturnType<typeof openMac> | undefined;
 
-function freeOnMac(): number | null {
+/**
+ * As the Activity Monitor counts it: in use is what programs have for themselves, what the system itself holds, and
+ * what is compressed. The rest is free, or a copy of files, or something that its owner has given up.
+ */
+function onMac(): Bytes | null {
   const vmInfo = 4;
   const statistics = new Uint32Array(64);
   const length = new Uint32Array([38]);
   mac ??= openMac();
   if (mac.symbols.host_statistics64(mac.host, vmInfo, ptr(statistics), ptr(length)) !== 0 || !mac.pageSize) return null;
-  const [free, , inactive] = statistics;
-  return (free! + inactive!) * mac.pageSize;
+  const [wired, purgeable, compressed, ofPrograms] = [3, 22, 32, 35].map((i) => statistics[i]!) as [number, number, number, number];
+  const inUse = (ofPrograms - purgeable + wired + compressed) * mac.pageSize;
+  return { free: totalmem() - inUse, inUse };
 }

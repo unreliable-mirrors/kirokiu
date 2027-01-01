@@ -36,7 +36,7 @@ describe.concurrent("kirokiu queue", () => {
     const { exitCode, stdout } = await world.kirokiu("queue");
     expect(exitCode).toBe(0);
     const [first, second, ...others] = stdout.trimEnd().split("\n");
-    expect(first).toMatch(/^run 1 "first" of .* \(--alone\) runs since \d\d:\d\d, for less than a minute: about 10 min left\. Asked by me$/);
+    expect(first).toMatch(/^run 1 "first" of .* \(--alone\) runs since \d\d:\d\d, for less than a minute: about 10 min left\. Asked by me, in .+$/);
     expect(second).toMatch(/^run 2 "second" of .* waits at place 1: run 1 has the computer for itself\. Expected start: about /);
     expect(others).toEqual([]);
     const json = JSON.parse((await world.kirokiu("queue", "--json")).stdout);

@@ -47,6 +47,8 @@ describe.concurrent("kirokiu hold", () => {
     expect({ rest: await rest(), error: await new Response(hold.stderr).text() }).toEqual({ rest: "", error: "" });
     expect(await next.exited).toBe(0);
     expect(states(world)).toEqual(["passed", "passed"]);
+    // What its caller used, which is this test.
+    expect(world.rows()[0]!.peakMemoryGiB).toBeGreaterThan(0.01);
   }, 60_000);
 
   test("while it waits it says so on the error output alone, and closing its input gives the place back", async () => {

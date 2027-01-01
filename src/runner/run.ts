@@ -106,7 +106,7 @@ async function runInTurn(order: Order, program: Program, stop: Stop): Promise<nu
   const output = new Output((chunk) => log.write(chunk));
   output.pass(started.output, 1);
   output.pass(started.error, 2);
-  const stopMeasuring = measure(tree, started, (use) => turn.report(use));
+  const stopMeasuring = measure(tree, (use) => turn.report(use));
 
   const { exitCode, isStopped } = await untilOver(tree, started.exitCode, stop);
   stopMeasuring();

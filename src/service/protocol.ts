@@ -91,6 +91,8 @@ export interface Use {
   /** Logical processors in use, on average since the last report. */
   processors: number;
   memoryGiB: number;
+  /** The most at once since the run began. Older runners don't tell it. */
+  peakMemoryGiB?: number;
   /** Processor time since the run began. */
   processorSeconds: number;
 }
@@ -230,6 +232,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isText = (value: unknown) => typeof value === "string";
 const isAmount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isWhole = (value: unknown) => isAmount(value) && Number.isSafeInteger(value);
+const mayBeMissing = (rule: (value: unknown) => boolean) => (value: unknown) => value === undefined || rule(value);
 const orNull = (rule: (value: unknown) => boolean) => (value: unknown) => value === null || rule(value);
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value);
 const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
@@ -259,7 +262,7 @@ const shapes: Record<RunnerMessage["type"], (value: unknown) => boolean> = {
     id: orNull((value) => isWhole(value) && value !== 0),
     grantedAt: orNull(isWhole),
   }),
-  use: has({ processors: isAmount, memoryGiB: isAmount, processorSeconds: isAmount }),
+  use: has({ processors: isAmount, memoryGiB: isAmount, processorSeconds: isAmount, peakMemoryGiB: mayBeMissing(isAmount) }),
   end: has({
     result: oneOf("passed", "failed", "stopped"),
     exitCode: orNull((value) => typeof value === "number" && Number.isSafeInteger(value)),
