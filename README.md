@@ -159,6 +159,13 @@ Everything that kirokiu keeps is in `~/.kirokiu/`, or in the folder that `KIROKI
 
 The service reads them when it starts. After a change, `kirokiu service stop`: the next command starts it again, and no run is lost.
 
+### The older queue
+`"bridge": true` is only for computers where some projects still use the older queue, whose lock files are in `heavy-test-slots` in the temporary folder. Kirokiu then takes those files too, so that neither side starts more than both allow together. Until you turn it off, no more runs go at once than the older queue has places: one for every 4 processors and 6 GiB, and at least one.
+
+- **The service's temporary folder counts,** which is that of the command that started it. `service.log` names the folder and the number of places. Older scripts with another `TEMP` or `TMPDIR` aren't seen.
+- **If the files can't be used,** runs wait for 30 s and say why. Then they go on without the files, still never more than there are places, and `service.log` says so.
+- **Turned on while runs go on,** those get files as far as there are any, and nothing new starts until there is room. **Turned off,** the files stay until the runs that have them end.
+
 ## The service
 The first command that needs it starts it, for this user alone. It listens only on 127.0.0.1, and only programs that can read `service.json` can talk to it. `kirokiu service status` shows whether it runs, `kirokiu service stop` ends it without touching the runs, and `service.log` says what went wrong.
 

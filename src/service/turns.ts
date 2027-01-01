@@ -9,7 +9,8 @@
 import type { Config } from "../config.ts";
 import type { ProcessId } from "../platform/process.ts";
 import { expectedEnd, schedule } from "../scheduler/schedule.ts";
-import type { Computer, Decision, RunId } from "../scheduler/types.ts";
+import type { Computer, Decision, Reservation, RunId, Start } from "../scheduler/types.ts";
+import type { Bridge, Owner } from "./bridge.ts";
 import type { Costs } from "./costs.ts";
 import type { RunRow, Store } from "./database.ts";
 import type { Ending, EndState, OneRun, QueueView, RunnerMessage, ServiceMessage, Use } from "./protocol.ts";
@@ -28,6 +29,8 @@ export interface World {
   lives(process: ProcessId): boolean;
   /** Ends what a run left behind when its runner was killed. False if some of it is still there. */
   endLeftovers(run: RunId): boolean;
+  /** To the older queue's lock files. Missing while it is off. */
+  bridge?: Bridge | null;
   log(message: string): void;
 }
 
@@ -42,6 +45,9 @@ interface Current {
 }
 
 type Ask = Extract<RunnerMessage, { type: "ask" }>;
+
+/** Each round has one place less to give, so this is never reached. But a service that hangs would stop everybody. */
+const mostRounds = 1_000;
 
 export class Turns {
   readonly #world: World;
@@ -141,6 +147,8 @@ export class Turns {
       const state = run.row.state === "waiting" ? "stopped" : result;
       this.#change(run.row, { state, exitCode, endedAt: this.#world.now() });
       this.#runs.delete(id);
+      // Now, while its runner is still there: until then nobody takes its file for a dead one's.
+      this.#world.bridge?.release(processOf(run.row));
     }
     runner.send({ type: "ended", id });
     if (run) this.schedule();
@@ -160,7 +168,7 @@ export class Turns {
     if (this.#stopped) return;
     let freed = false;
     for (const { row, runner } of [...this.#runs.values()]) {
-      if (runner || this.#world.lives({ pid: row.pid, started: row.processStarted })) continue;
+      if (runner || this.#world.lives(processOf(row))) continue;
       // First the memory has to be free, and only then the turn. What a `hold` stands for isn't ours to end.
       if (row.state === "running" && !row.hold && !this.#world.endLeftovers(row.id)) continue;
       this.#world.log(`Run ${row.id} was ${row.state}, and its runner is gone`);
@@ -174,19 +182,43 @@ export class Turns {
   /** Asks the scheduler and does what it says. */
   schedule(): void {
     if (this.#stopped) return;
-    const { store, config } = this.#world;
+    const { bridge, log } = this.#world;
     const now = this.#world.now();
-    const decision = schedule(
+    bridge?.look([...this.#runs.values()].map(({ row }) => ownerOf(row)));
+    // After the memory of the runs, which was measured before.
+    const computer = this.#world.computer();
+    for (let round = 1; ; round++) {
+      const decision = this.#decide(now, computer);
+      // At the beginning no file is given back either, as its runner may be about to return.
+      const start = bridge && !this.#beginning ? bridge.take(decision) : decision.start;
+      const isDone = start.length === decision.start.length;
+      this.#carryOut(start, isDone ? decision.reservation : null, now);
+      if (!isDone && round < mostRounds) continue;
+      if (!isDone) log("The older queue's places can't be made out. The next look tries again");
+
+      this.#decision = decision;
+      for (const { run, place, reasons, expectedStart } of decision.waiting) {
+        this.#tell(this.#runs.get(run)!, { type: "waiting", id: run, place, reasons, expectedStart });
+      }
+      return;
+    }
+  }
+
+  #decide(now: number, computer: Computer): Decision {
+    const picture = this.#world.bridge?.picture();
+    const running = this.#in("running").map(({ row, use }) => ({
+      id: row.id,
+      kind: row.kind,
+      expected: expected(row),
+      startedAt: row.startedAt!,
+      memoryGiB: use?.memoryGiB ?? 0,
+      passed: row.passed === 1,
+      place: picture?.placeOf.get(row.id) ?? null,
+    }));
+    return schedule(
       {
         now,
-        running: this.#in("running").map(({ row, use }) => ({
-          id: row.id,
-          kind: row.kind,
-          expected: expected(row),
-          startedAt: row.startedAt!,
-          memoryGiB: use?.memoryGiB ?? 0,
-          passed: row.passed === 1,
-        })),
+        running: picture ? [...running, ...picture.others] : running,
         // One whose runner isn't there couldn't use its turn, and would keep the place empty.
         waiting: this.#in("waiting")
           .filter(({ runner }) => runner)
@@ -198,35 +230,30 @@ export class Turns {
             movedToFrontAt: row.movedToFrontAt,
             reservedAt: row.reservedAt,
           })),
-        // After the memory of the runs, which was measured before.
-        computer: this.#world.computer(),
+        computer,
         hold: this.#beginning ? "beginning" : null,
+        places: picture?.places ?? null,
       },
-      config,
+      this.#world.config,
     );
+  }
 
-    const { start, reservation } = decision;
+  /** First all of it in the database, and then the runners hear of it. */
+  #carryOut(start: readonly Start[], reservation: Reservation | null, now: number): void {
+    const { store } = this.#world;
     const changes = new Map<Current, Partial<RunRow>>();
     for (const { run, passed } of start) {
       changes.set(this.#runs.get(run)!, { state: "running", startedAt: now, passed: passed ? 1 : 0 });
     }
     const reserved = reservation && this.#runs.get(reservation.run)!;
     if (reserved && reserved.row.reservedAt === null) changes.set(reserved, { reservedAt: reservation.since });
-
     if (changes.size > 0) {
       store.together(() => {
         for (const [{ row }, change] of changes) store.update(row.id, change);
       });
       for (const [{ row }, change] of changes) Object.assign(row, change);
     }
-
-    this.#decision = decision;
-    for (const { run } of start) {
-      this.#tell(this.#runs.get(run)!, { type: "granted", id: run, grantedAt: now });
-    }
-    for (const { run, place, reasons, expectedStart } of decision.waiting) {
-      this.#tell(this.#runs.get(run)!, { type: "waiting", id: run, place, reasons, expectedStart });
-    }
+    for (const { run } of start) this.#tell(this.#runs.get(run)!, { type: "granted", id: run, grantedAt: now });
   }
 
   view(): QueueView {
@@ -248,6 +275,7 @@ export class Turns {
         }))
         .sort((a, b) => a.startedAt - b.startedAt || a.id - b.id),
       waiting: waiting.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || a.id - b.id),
+      ...(this.#world.bridge && { older: this.#world.bridge.view() }),
     };
   }
 
@@ -293,6 +321,16 @@ const expected = (row: RunRow) => ({
   processors: row.expectedProcessors,
   memoryGiB: row.expectedMemoryGiB,
   ms: row.expectedMs,
+});
+
+const processOf = (row: RunRow): ProcessId => ({ pid: row.pid, started: row.processStarted });
+
+const ownerOf = (row: RunRow): Owner => ({
+  run: row.id,
+  kind: row.kind,
+  process: processOf(row),
+  isRunning: row.state === "running",
+  label: `kirokiu run ${row.id}: ${row.name}, ${row.project}`,
 });
 
 const viewOf = (row: RunRow) => ({

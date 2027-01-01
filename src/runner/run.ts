@@ -32,6 +32,8 @@ export const stoppedMs = 1_000;
 
 /** Windows shows Ctrl+C like this, if the command hears of it before this process. */
 const endedByCtrlC = 0xc000013a;
+/** Then this process is about to hear of it too, and only the signal says which of the two it was. */
+const signalMs = 1_000;
 
 /** Returns the exit code. The process has to end then: on Windows it is what ends the job. */
 export async function run(order: Order): Promise<number> {
@@ -120,6 +122,7 @@ async function runInTurn(order: Order, program: Program, stop: Stop): Promise<nu
 /** Until the command has ended or somebody stops it, and nothing of its tree is left. */
 async function untilOver(tree: Tree, command: Promise<number>, stop: Stop): Promise<{ exitCode: number; isStopped: boolean }> {
   const ended = await Promise.race([command, stop.asked]);
+  if (process.platform === "win32" && ended === endedByCtrlC) await atMost(signalMs, stop.asked);
   // Of the two, the signal says more. One that comes after this changes nothing any more.
   const exitCode = stop.exitCode ?? ended;
   const isStopped = stop.exitCode !== null || (process.platform === "win32" && ended === endedByCtrlC);

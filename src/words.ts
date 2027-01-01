@@ -2,7 +2,7 @@
 // browser has.
 
 import type { Reason } from "./scheduler/types.ts";
-import type { EndedView, EndState } from "./service/protocol.ts";
+import type { EndedView, EndState, OlderHolder, OlderQueue } from "./service/protocol.ts";
 
 /** Goes on after "it waits: " or after a comma. */
 export function reasonInWords(reason: Reason): string {
@@ -25,7 +25,43 @@ export function reasonInWords(reason: Reason): string {
       return "beside the other long runs it would leave no room for an ordinary one";
     case "reserved":
       return `it may take longer than until ${clock(reason.start)}, when run ${reason.run} is to start`;
+    case "places":
+      return reason.count === 1
+        ? "the only place that the older queue allows on this computer is taken"
+        : `all ${reason.count} places that the older queue allows on this computer are taken`;
+    case "first-place":
+      return "long runs may only take the first place of the older queue, and it is taken";
+    case "older-wants-alone":
+      return "somebody in the older queue wants the computer for itself";
+    case "alone-gathers":
+      return `run ${reason.run} is to have the computer for itself next`;
+    case "older-files":
+      return `the lock files of the older queue can't be used (${reason.why})`;
   }
+}
+
+/** One that has a place by the older way, or wants all. `now` is that of the view. */
+export function olderInWords({ place, label, since }: OlderHolder, now: number): string {
+  const who = label || "somebody";
+  const time = duration(now - since);
+  return place === null
+    ? `${who}, in the older queue, has wanted the computer for itself for ${time}`
+    : `${who}, at place ${place} of the older queue for ${time}`;
+}
+
+/** What is wrong with the bridge, in whole sentences. `ownFolder` is where who looks would look, if it is another. */
+export function olderTroubles({ folder, trouble }: OlderQueue, ownFolder: string | null): string[] {
+  const troubles: string[] = [];
+  if (trouble) {
+    const then = trouble.goesWithout
+      ? "Runs go on without them, and the older queue doesn't know of them"
+      : "Nothing starts for now";
+    troubles.push(`The lock files of the older queue can't be used: ${trouble.why}. ${then}.`);
+  }
+  if (ownFolder !== null) {
+    troubles.push(`The service looks for the older queue in ${folder}, but from here it is in ${ownFolder}. They don't know of each other.`);
+  }
+  return troubles;
 }
 
 /** When it is expected to start, from the time `now`. */

@@ -176,6 +176,27 @@ export interface QueueView {
   running: RunningView[];
   /** The next one first. */
   waiting: WaitingView[];
+  /** Missing while the bridge is off. */
+  older?: OlderQueue;
+}
+
+/** The older queue, as the bridge sees it. */
+export interface OlderQueue {
+  folder: string;
+  places: number;
+  /** Not ours: those have files too, but are in `running`. */
+  holders: OlderHolder[];
+  /** Its files can't be used. At first nothing starts then, and after 30 s runs go on without them. */
+  trouble: { why: string; goesWithout: boolean } | null;
+}
+
+export interface OlderHolder {
+  /** Null for the one that wants them all. It may have some already. */
+  place: number | null;
+  /** As it calls itself. */
+  label: string;
+  pid: number;
+  since: number;
 }
 
 /** `lost`: its runner was gone without a word. */

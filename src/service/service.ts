@@ -2,12 +2,13 @@
 
 import { randomBytes } from "node:crypto";
 import { availableParallelism } from "node:os";
-import { loadConfig } from "../config.ts";
+import { loadConfig, type Config } from "../config.ts";
 import { KirokiuError } from "../errors.ts";
 import { endLeftovers } from "../platform/leftovers.ts";
 import { freeMemoryGiB } from "../platform/memory.ts";
-import { lives, thisProcess } from "../platform/process.ts";
+import { isGone, lives, thisProcess } from "../platform/process.ts";
 import type { Computer } from "../scheduler/types.ts";
+import { Bridge, usualBridge, type BridgeSettings } from "./bridge.ts";
 import { answers } from "./client.ts";
 import { ordinaryCosts } from "./costs.ts";
 import { Store } from "./database.ts";
@@ -27,18 +28,22 @@ export interface Surroundings {
   /** How often it looks at everything again. */
   tickMs: number;
   computer(): Computer;
+  /** Where the older queue is, or null if the bridge is off. */
+  bridge(config: Config): BridgeSettings | null;
 }
 
 const usual: Surroundings = {
   beginningMs: 10_000,
   tickMs: 2_000,
   computer: () => ({ processors: availableParallelism(), freeMemoryGiB: freeMemoryGiB() }),
+  bridge: usualBridge,
 };
 
 const day = 24 * 60 * 60 * 1000;
 
 /** Runs until somebody stops it. Returns at once if another one runs already. */
-export async function runService(home: string, log: Log, { beginningMs, tickMs, computer } = usual): Promise<void> {
+export async function runService(home: string, log: Log, surroundings = usual): Promise<void> {
+  const { beginningMs, tickMs, computer } = surroundings;
   const installation = readInstallation();
   const unlock = await lockUnlessOther(home);
   if (!unlock) return;
@@ -47,6 +52,8 @@ export async function runService(home: string, log: Log, { beginningMs, tickMs, 
   const config = loadConfig(home);
   const logs = files.logsFolder(home);
   const store = new Store(files.databaseFile(home), highestLogged(logs));
+  const older = surroundings.bridge(config);
+  if (older) log(`The bridge is on: ${older.places} places of the older queue in ${older.folder}`);
   const turns = new Turns({
     store,
     config,
@@ -55,6 +62,7 @@ export async function runService(home: string, log: Log, { beginningMs, tickMs, 
     computer,
     lives,
     endLeftovers: (run) => endLeftovers(run, home),
+    bridge: older && new Bridge(older, { now: Date.now, lives, isGone, log }),
     log,
   });
 

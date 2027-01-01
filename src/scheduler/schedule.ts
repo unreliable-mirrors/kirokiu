@@ -8,6 +8,9 @@ const lowMemoryGiB = 1;
 /** What a late run is expected to need still, as a share of the time it took so far. */
 const lateShare = 0.25;
 
+/** How long somebody in the older queue is expected to be alone, once it can. */
+const claimMs = 10 * 60 * 1000;
+
 /** How many of a long queue are looked at for each start that is foretold. It only makes `expectedStart` rougher. */
 const foretellDepth = 100;
 
@@ -28,7 +31,8 @@ export function schedule(question: Question, settings: Settings = defaultConfig)
     };
   }
 
-  const room = new Room(computer, settings);
+  const places = question.places ?? null;
+  const room = new Room(computer, settings, places);
   for (const run of running) {
     room.add(
       {
@@ -38,15 +42,20 @@ export function schedule(question: Question, settings: Settings = defaultConfig)
         memoryGiB: Math.max(run.expected.memoryGiB, run.memoryGiB),
         endsAt: expectedEnd(run, now),
         passedAt: run.passed ? run.startedAt : null,
+        place: run.place ?? null,
       },
       run.memoryGiB,
     );
+  }
+  if (places?.othersWantAll) {
+    const endsAt = (room.occupants.at(-1)?.endsAt ?? now) + claimMs;
+    room.add({ id: -places.count - 1, kind: "ordinary", processors: 0, memoryGiB: 0, endsAt, passedAt: null, isClaim: true });
   }
 
   const { start, reserve, left } = pick(room, queue, now);
   const reservation = reserve?.() ?? null;
   const reasons = left.map((run): Reason[] => {
-    const lacks = room.lacks(run.kind, run.expected);
+    const lacks = room.lacks(run.kind, run.expected, run === left[0] ? undefined : left[0]);
     if (lacks.length > 0 || !reservation) return lacks;
     return [{ type: "reserved", run: reservation.run, start: reservation.start }];
   });
@@ -109,13 +118,15 @@ function pick(room: Room, queue: readonly WaitingRun[], now: number): Picked {
   for (const run of queue) {
     const endsAt = now + Math.max(1, run.expected.ms);
     const passes = left.length > 0;
-    if (!room.fits(run.kind, run.expected) || (passes && endsAt > reserve().start)) {
+    const behindAlone = left[0]?.kind === "alone";
+    if (!room.fits(run.kind, run.expected, behindAlone) || (passes && endsAt > reserve().start)) {
       left.push(run);
       continue;
     }
     const { processors, memoryGiB } = run.expected;
-    room.add({ id: run.id, kind: run.kind, processors, memoryGiB, endsAt, passedAt: passes ? now : null });
-    start.push({ run: run.id, passed: passes });
+    const place = room.placeFor(run.kind, behindAlone);
+    room.add({ id: run.id, kind: run.kind, processors, memoryGiB, endsAt, passedAt: passes ? now : null, place });
+    start.push({ run: run.id, passed: passes, ...(place ? { place } : {}) });
   }
   return { start, reserve: left.length > 0 ? reserve : undefined, left };
 }

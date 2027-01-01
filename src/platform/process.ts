@@ -27,6 +27,16 @@ export function lives({ pid, started }: ProcessId): boolean {
   }
 }
 
+/** Whether no process has this id, for when nobody knows when it started. One that can't be asked counts as there. */
+export function isGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
 export function thisProcess(): ProcessId {
   const started = startOf(process.pid);
   if (started === null) throw new Error("Can't read when this process started");

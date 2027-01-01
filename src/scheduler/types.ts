@@ -37,6 +37,8 @@ export interface RunningRun {
   memoryGiB: number;
   /** `passed` of `Start`, kept with the run. */
   passed?: boolean;
+  /** Its place in the older queue, if it has one. */
+  place?: number | null;
 }
 
 export interface Computer {
@@ -46,6 +48,18 @@ export interface Computer {
   freeMemoryGiB: number;
 }
 
+/** The places of the older queue, which count beside all other rules while the bridge is on. Each run takes one. */
+export interface Places {
+  count: number;
+  /**
+   * Somebody in the older queue wants to be alone. Then nobody takes the first place, and the others only if
+   * `isSecondFree`, and for as long as the first one is taken.
+   */
+  othersWantAll: { isSecondFree: boolean } | null;
+  /** Why its files can't be used just now. */
+  trouble: string | null;
+}
+
 export interface Question {
   now: number;
   computer: Computer;
@@ -53,6 +67,8 @@ export interface Question {
   waiting: readonly WaitingRun[];
   /** Nothing starts: a person paused the queue, or the service has just begun and looks for runs that still live. */
   hold?: "paused" | "beginning" | null;
+  /** With the bridge on. Then those of the older queue are among `running`, with numbers below 0. */
+  places?: Places | null;
 }
 
 /**
@@ -74,6 +90,8 @@ export interface Start {
   run: RunId;
   /** It went before a run that has the reservation. */
   passed: boolean;
+  /** The place it takes in the older queue. One that is alone takes them all. */
+  place?: number;
 }
 
 export interface Reservation {
@@ -111,4 +129,13 @@ export type Reason =
   /** It is long, and beside the other long ones no room would be left for an ordinary one. */
   | { type: "long-room" }
   /** It fits, but isn't expected to end before the reserved start of this run. */
-  | { type: "reserved"; run: RunId; start: number };
+  | { type: "reserved"; run: RunId; start: number }
+  /** With the bridge on: as many run as the older queue has places. */
+  | { type: "places"; count: number }
+  /** It is long, so it may only take the first place of the older queue, and somebody has it. */
+  | { type: "first-place" }
+  /** Somebody in the older queue wants to be alone. */
+  | { type: "older-wants-alone" }
+  /** This run wants to be alone, and takes one place of the older queue after the other. */
+  | { type: "alone-gathers"; run: RunId }
+  | { type: "older-files"; why: string };
