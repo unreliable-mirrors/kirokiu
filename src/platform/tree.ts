@@ -2,6 +2,7 @@
 // is done differs between systems, and each detail was tried out: ADR 0006.
 
 import type { Program } from "./program.ts";
+import type { TreeUse } from "./tree-use.ts";
 
 /** How long those that are asked to end may take, before they are ended by force. */
 export const graceMs = 2_000;
@@ -24,6 +25,11 @@ export interface Tree {
   start(start: Start): Started;
   /** Ends what is left. `isAsked`: the command still runs, and may take a moment to end in its own way. */
   end(isAsked: boolean): Promise<void>;
+  /**
+   * What it uses now, once it was started. After its end it still tells the time and the peak. Throws if the system
+   * doesn't say.
+   */
+  use(): TreeUse;
   /** Goes around the start of a service, which has to outlive this. See `ClientOptions`. */
   aroundStart(start: () => Promise<void>): Promise<void>;
 }

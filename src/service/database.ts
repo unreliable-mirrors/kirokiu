@@ -112,17 +112,54 @@ export interface NewRun {
   expected: Cost;
 }
 
+/** Runs of the same sort are expected to cost the same. */
+export type Sort = Pick<RunRow, "project" | "name">;
+
+export type EndedRun = RunRow & { startedAt: number; endedAt: number };
+
+/** What a run has to be to tell something. One from before anything was measured has no numbers, and isn't zero. */
+const telling = {
+  /** However it ended, it needed at least that much. 0 is one that was over before the first look. */
+  memory: "peakMemoryGiB > 0",
+  /** Not one that somebody stopped, maybe while it still began, nor one whose end nobody saw. */
+  processors: "processorSeconds IS NOT NULL AND state IN ('passed', 'failed')",
+  allOfPassed: "state = 'passed' AND peakMemoryGiB > 0 AND processorSeconds IS NOT NULL",
+  time: "state = 'passed' AND work IS NULL",
+  timeOfWork: "state = 'passed' AND work > 0",
+  waiting: "TRUE",
+};
+
+/** The whole computer at one moment. */
+export interface ComputerUse {
+  /** Logical processors in use by all programs, on average since the last time. */
+  processors: number;
+  /** Physical memory in use by all programs, without what the system can take back. */
+  memoryGiB: number;
+  /** As the scheduler counts it. On Windows it may be less than what isn't in use. */
+  freeMemoryGiB: number;
+  running: number;
+  waiting: number;
+}
+
 const day = 24 * 60 * 60 * 1000;
 const keepMeasuresMs = 30 * day;
 
 export class Store {
   readonly #database: Database;
 
-  /** In a new database the runs are numbered from above `usedIds`. */
-  constructor(path: string, usedIds: RunId = 0) {
-    this.#database = new Database(path, { create: true, strict: true });
+  /**
+   * In a new database the runs are numbered from above `usedIds`. `read` changes nothing, not even an older schema,
+   * as the service that made it may still run.
+   */
+  constructor(path: string, usedIds: RunId = 0, access: "write" | "read" = "write") {
+    const isReader = access === "read";
+    this.#database = new Database(path, isReader ? { readonly: true, strict: true } : { create: true, strict: true });
     try {
       this.#database.run("PRAGMA busy_timeout = 2000");
+      if (isReader) {
+        this.#version(path);
+        return;
+      }
       // Before anything else is written: a newer one stays as it is.
       this.#migrate(path, usedIds);
       this.#database.run("PRAGMA journal_mode = WAL");
@@ -133,7 +170,8 @@ export class Store {
     }
   }
 
-  #migrate(path: string, usedIds: RunId): void {
+  /** Throws if a newer kirokiu made it. */
+  #version(path: string): number {
     const { user_version: version } = this.#database.query("PRAGMA user_version").get() as { user_version: number };
     if (version > migrations.length) {
       throw new KirokiuError(
@@ -141,6 +179,11 @@ export class Store {
           "Nothing was changed. Update kirokiu.",
       );
     }
+    return version;
+  }
+
+  #migrate(path: string, usedIds: RunId): void {
+    const version = this.#version(path);
     for (const [i, migration] of migrations.entries()) {
       if (i < version) continue;
       this.together(() => {
@@ -199,6 +242,38 @@ export class Store {
   update(id: RunId, changes: Partial<Omit<RunRow, "id">>): void {
     const set = Object.keys(changes).map((name) => `${name} = $${name}`);
     this.#database.query(`UPDATE runs SET ${set.join(", ")} WHERE id = $id`).run({ ...changes, id });
+  }
+
+  /** The last runs of a sort that ended and tell something, the last one first. */
+  lastOf({ project, name }: Sort, which: keyof typeof telling, most: number): EndedRun[] {
+    return this.#database
+      .query(
+        `SELECT * FROM runs WHERE project = ? AND name = ? AND startedAt IS NOT NULL AND endedAt IS NOT NULL
+         AND ${telling[which]} ORDER BY id DESC LIMIT ?`,
+      )
+      .all(project, name, most) as EndedRun[];
+  }
+
+  /** Every sort that has ended runs, the one that ran last first. */
+  sorts(name: string | null): (Sort & { runs: number; failed: number; lastAt: number })[] {
+    return this.#database
+      .query(
+        `SELECT project, name, count(*) AS runs, sum(state = 'failed') AS failed, max(endedAt) AS lastAt FROM runs
+         WHERE startedAt IS NOT NULL AND endedAt IS NOT NULL AND name = ifnull(?, name)
+         GROUP BY project, name ORDER BY lastAt DESC`,
+      )
+      .all(name) as (Sort & { runs: number; failed: number; lastAt: number })[];
+  }
+
+  addComputer(at: number, { processors, memoryGiB, freeMemoryGiB, running, waiting }: ComputerUse): void {
+    this.#database
+      .query("INSERT OR REPLACE INTO computer VALUES (?, ?, ?, ?, ?, ?)")
+      .run(at, processors, memoryGiB, freeMemoryGiB, running, waiting);
+  }
+
+  /** What `addComputer` wrote from then on, the first one first. */
+  computer(since: number): ({ at: number } & ComputerUse)[] {
+    return this.#database.query("SELECT * FROM computer WHERE at >= ? ORDER BY at").all(since) as ({ at: number } & ComputerUse)[];
   }
 
   addSample(run: RunId, at: number, { processors, memoryGiB }: Use): void {

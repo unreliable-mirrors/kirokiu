@@ -133,7 +133,7 @@ export class Turns {
     this.#world.store.together(() => {
       this.#change(run.row, {
         processorSeconds: use.processorSeconds,
-        peakMemoryGiB: Math.max(use.memoryGiB, run.row.peakMemoryGiB ?? 0),
+        peakMemoryGiB: Math.max(use.memoryGiB, use.peakMemoryGiB ?? 0, run.row.peakMemoryGiB ?? 0),
       });
       this.#world.store.addSample(id, this.#world.now(), use);
     });
@@ -151,7 +151,18 @@ export class Turns {
       this.#world.bridge?.release(processOf(run.row));
     }
     runner.send({ type: "ended", id });
-    if (run) this.schedule();
+    if (!run) return;
+    this.#expectAnew(run.row);
+    this.schedule();
+  }
+
+  /** Those of the same sort that still wait count as what is known by now. One that runs keeps what it was granted. */
+  #expectAnew({ project, name }: RunRow): void {
+    for (const { row } of this.#in("waiting")) {
+      if (row.project !== project || row.name !== name) continue;
+      const { processors, memoryGiB, ms } = this.#world.costs(row);
+      this.#change(row, { expectedProcessors: processors, expectedMemoryGiB: memoryGiB, expectedMs: ms });
+    }
   }
 
   /** The connection closed. The run keeps its turn or its place for as long as its runner lives. */

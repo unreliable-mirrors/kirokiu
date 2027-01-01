@@ -40,6 +40,8 @@ export class Turn {
   readonly #ended = Promise.withResolvers<boolean>();
   #socket: WebSocket | null = null;
   #ending: Ending | null = null;
+  /** The last report. */
+  #use: Use | null = null;
   #isOver = false;
   #wake = () => {};
   #giveUpAt = Date.now() + firstPatienceMs;
@@ -64,9 +66,11 @@ export class Turn {
     void this.#stayConnected();
   }
 
-  /** What the run uses now. If the service is away this is lost, and the next report tells it anew. */
+  /** What the run uses now. If the service is away, the next one gets the last report. */
   report(use: Use): void {
-    if (this.#ask.grantedAt !== null && !this.#ending) this.#send({ type: "use", ...use });
+    if (this.#ask.grantedAt === null || this.#ending) return;
+    this.#use = use;
+    this.#send({ type: "use", ...use });
   }
 
   /**
@@ -134,6 +138,7 @@ export class Turn {
     socket.onopen = () => {
       this.#socket = socket;
       this.#send(this.#ask);
+      if (this.#use) this.#send({ type: "use", ...this.#use });
       if (this.#ending) this.#send({ type: "end", ...this.#ending });
     };
     socket.onmessage = ({ data }) => this.#hear(JSON.parse(String(data)) as ServiceMessage);
