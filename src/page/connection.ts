@@ -1,6 +1,6 @@
 // The page's connection to the service: it connects again by itself, and knows when what the page shows is old.
 
-import type { FromPage, Order, pageCloseCodes, ToPage } from "../service/page-protocol.ts";
+import type { FromPage, HistoryQuestion, Order, pageCloseCodes, ToPage } from "../service/page-protocol.ts";
 
 /** Written out, as only the types of that file reach the browser. */
 const wrongKey: typeof pageCloseCodes.wrongKey = 4101;
@@ -105,6 +105,11 @@ export class Connection {
 
   watch(run: number | null): void {
     if (this.state === "live") this.#send({ type: "watch", run });
+  }
+
+  /** The answer comes as a message, with the same number. */
+  look(question: number, at: HistoryQuestion): void {
+    if (this.state === "live") this.#send({ type: "look", question, at });
   }
 
   #send(message: FromPage): void {

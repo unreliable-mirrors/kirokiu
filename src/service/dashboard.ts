@@ -1,5 +1,6 @@
 // What the service tells its pages and does for them: it joins `turns.ts` with `pages.ts`.
 
+import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
@@ -7,7 +8,8 @@ import { readMemory } from "../platform/memory.ts";
 import { ProcessorMeter } from "../platform/processors.ts";
 import type { ComputerUse, Store } from "./database.ts";
 import { Flags, useOf } from "./flags.ts";
-import type { Log } from "./log.ts";
+import { History } from "./history.ts";
+import { explain, type Log } from "./log.ts";
 import { readPageFiles } from "./page-files.ts";
 import type { Moment, Order, PageQueue } from "./page-protocol.ts";
 import { Pages } from "./pages.ts";
@@ -45,6 +47,7 @@ export class Dashboard {
     const { turns, config } = world;
     const logOf = (id: number) => join(world.logs, `${id}.log`);
     this.#flags = new Flags(logOf);
+    const history = new History({ store: world.store, now: world.now, hasLog: ({ id }) => existsSync(logOf(id)) });
     this.#past = world.store.computer(world.now() - chartMs).map(({ at, processors, memoryGiB, freeMemoryGiB }) => {
       return { at, processors, memoryGiB, freeMemoryGiB, kept: null };
     });
@@ -65,6 +68,11 @@ export class Dashboard {
       isCurrent: (id) => turns.has(id),
       logOf,
       obey: (order) => this.#obey(order),
+      history: (question, isWanted) =>
+        history.look(question, isWanted).catch((error) => {
+          world.log(`The history failed: ${explain(error)}`);
+          return null;
+        }),
       guard: (act) => guard(world.log, act),
     });
   }

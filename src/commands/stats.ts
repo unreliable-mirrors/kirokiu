@@ -1,6 +1,7 @@
 import { defineCommand } from "../command.ts";
 import { exitCodes } from "../errors.ts";
 import { kirokiuHome } from "../home.ts";
+import { exactTime as time } from "../words.ts";
 import { lastRuns } from "../service/costs.ts";
 import { readStatistics, type Known, type Measured, type SortStatistics } from "../service/statistics.ts";
 
@@ -73,16 +74,3 @@ function off({ off }: Measured): string {
 
 const amount = (value: number) => (value < 0.095 ? value.toFixed(2) : value.toFixed(1));
 const gib = (value: number) => `${amount(value)} GiB`;
-
-/** 90 seconds are `1 min 30 s`, and 60 are `1 min`. */
-const inTwo = (value: number, big: string, small: string) =>
-  `${Math.floor(value / 60)} ${big}${value % 60 ? ` ${value % 60} ${small}` : ""}`;
-
-function time(ms: number): string {
-  if (ms < 9_950) return `${(ms / 1000).toFixed(1)} s`;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 10) return inTwo(seconds, "min", "s");
-  return minutes < 60 ? `${minutes} min` : inTwo(minutes, "h", "min");
-}

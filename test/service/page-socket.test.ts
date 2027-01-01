@@ -33,6 +33,7 @@ function open() {
     isCurrent: () => true,
     logOf,
     obey: () => null,
+    history: async () => null,
     guard: (act) => (act(), true),
   };
   page.socket = new PageSocket(live, (key) => key === "right");

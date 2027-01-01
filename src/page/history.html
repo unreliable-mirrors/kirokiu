@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>History – kirokiu</title>
+    <link rel="icon" href="/page/icon.svg" />
+    <link rel="stylesheet" href="/page/page.css" />
+    <script type="module" src="/page/history.ts"></script>
+  </head>
+  <body>
+    <header class="top">
+      <p class="brand"><img src="/page/icon.svg" alt="" width="28" height="28" />kirokiu</p>
+      <nav aria-label="Pages"><a href="/">Now</a><a href="/history" aria-current="page">History</a></nav>
+      <p class="link" id="link" data-state="connecting"><span class="dot"></span><span id="link-text">Connecting</span></p>
+    </header>
+
+    <form class="filters" id="filters" aria-label="What is shown">
+      <label>Time <select id="days"></select></label>
+      <label>Project <select id="project"></select></label>
+      <label>Asked by <select id="requester"></select></label>
+      <button type="button" id="clear" hidden>Show all</button>
+      <p class="as-of"><span id="as-of"></span> <button type="button" id="again">Look again</button></p>
+    </form>
+
+    <p class="back" id="back" hidden></p>
+    <h1 id="statement" tabindex="-1">Connecting</h1>
+    <p id="next" class="next"></p>
+    <div id="notices" role="status"></div>
+
+    <main id="main" hidden>
+      <div id="all" hidden>
+        <section class="computer" aria-label="Over time">
+          <article class="card" id="hours"></article>
+          <article class="card" id="counts"></article>
+        </section>
+        <section aria-labelledby="sorts-title">
+          <h2 id="sorts-title">Where the time goes <span class="count" id="sorts-count"></span></h2>
+          <div class="wide card" id="sorts"></div>
+          <p class="nothing small">Time, processors, peak memory and “off” are of the last 10 runs at most, as in <code>kirokiu stats</code>. “Off” is how far the expected time was from the real one.</p>
+        </section>
+        <section aria-labelledby="expected-title">
+          <h2 id="expected-title">How good the expectations were</h2>
+          <div class="card expected" id="expected"></div>
+        </section>
+      </div>
+      <div id="one" hidden>
+        <ul class="tiles" id="tiles"></ul>
+        <section class="computer" aria-label="Over time">
+          <article class="card" id="times"></article>
+          <article class="card" id="peaks"></article>
+          <article class="card" id="works"></article>
+        </section>
+        <section aria-labelledby="last-title">
+          <h2 id="last-title">Last runs <span class="count" id="last-count"></span></h2>
+          <div class="wide card" id="last"></div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="output" class="sheet" aria-labelledby="output-title"></dialog>
+    <noscript>The dashboard needs JavaScript.</noscript>
+  </body>
+</html>

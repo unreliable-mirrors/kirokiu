@@ -13,7 +13,8 @@ const mostCharacters = 300_000;
 export interface OutputActs {
   now(): number;
   watch(run: number | null): void;
-  stop(id: number): void;
+  /** Null where only what is over is shown. */
+  stop: ((id: number) => void) | null;
 }
 
 export class Output {
@@ -25,7 +26,7 @@ export class Output {
   readonly #earlier = make("p", { class: "earlier" });
   readonly #text = make("pre", { attributes: { tabindex: "0", "aria-label": "Output" } });
   readonly #down = make("button", { class: "down", onClick: () => this.#toEnd() }, "To the end");
-  readonly #stop = make("button", { class: "danger", onClick: () => this.#id !== null && this.#acts.stop(this.#id) });
+  readonly #stop = make("button", { class: "danger", onClick: () => this.#id !== null && this.#acts.stop?.(this.#id) });
   #cleaner = new OutputText();
   #id: number | null = null;
   #length = 0;
@@ -34,6 +35,7 @@ export class Output {
 
   constructor(acts: OutputActs) {
     this.#acts = acts;
+    this.#stop.hidden = acts.stop === null;
     const close = make("button", { onClick: () => this.#dialog.close() }, "Close");
     this.#dialog.append(
       make("header", {}, this.#title, this.#stop, close),
@@ -60,7 +62,7 @@ export class Output {
     return this.#id;
   }
 
-  open({ id, name }: PageRunning | PageWaiting): void {
+  open({ id, name }: Pick<PageRunning | PageWaiting, "id" | "name">): void {
     this.#id = id;
     this.#clear();
     setText(this.#title, oneLine(name, 300));

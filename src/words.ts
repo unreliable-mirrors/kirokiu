@@ -130,3 +130,17 @@ export function duration(ms: number): string {
 
 /** One digit after the point, if it says anything. */
 export const amount = (value: number) => String(Math.round(value * 10) / 10);
+
+/** 90 seconds are `1 min 30 s`, and 60 are `1 min`. */
+const inTwo = (value: number, big: string, small: string) =>
+  `${Math.floor(value / 60)} ${big}${value % 60 ? ` ${value % 60} ${small}` : ""}`;
+
+/** As exact as it is worth to know: `4.2 s`, `3 min 20 s`, `1 h 5 min`. */
+export function exactTime(ms: number): string {
+  if (ms < 9_950) return `${(ms / 1000).toFixed(1)} s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 10) return inTwo(seconds, "min", "s");
+  return minutes < 60 ? `${minutes} min` : inTwo(minutes, "h", "min");
+}

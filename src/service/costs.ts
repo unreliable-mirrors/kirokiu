@@ -52,10 +52,10 @@ function expectedMs(run: Parameters<Costs>[0], store: Pick<Store, "lastOf">): nu
   return msOfOne === null ? median(without()) : msOfOne * work;
 }
 
-export const msOf = ({ startedAt, endedAt }: EndedRun): number => Math.max(1, endedAt - startedAt);
+export const msOf = ({ startedAt, endedAt }: Pick<EndedRun, "startedAt" | "endedAt">): number => Math.max(1, endedAt - startedAt);
 
 /** Logical processors in use, on average. */
-export const processorsOf = (run: EndedRun): number => run.processorSeconds! / (msOf(run) / 1000);
+export const processorsOf = (run: Pick<EndedRun, "startedAt" | "endedAt" | "processorSeconds">): number => run.processorSeconds! / (msOf(run) / 1000);
 
 export const median = (values: readonly number[]): number | null => quantile(values, 0.5);
 

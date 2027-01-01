@@ -6,9 +6,9 @@ type Child = Node | string | null;
 interface Given {
   class?: string;
   title?: string;
-  /** Attributes by their own names. Never one from a run besides those that are only read out. */
+  /** Attributes by their own names. Never one from a run besides those that are only read out, and values of a choice. */
   attributes?: Record<string, string>;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent) => void;
 }
 
 export function make<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, given: Given = {}, ...children: Child[]): HTMLElementTagNameMap[Tag] {
@@ -16,7 +16,7 @@ export function make<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, given: G
   if (given.class) element.className = given.class;
   if (given.title) element.title = given.title;
   for (const [name, value] of Object.entries(given.attributes ?? {})) element.setAttribute(name, value);
-  if (given.onClick) element.addEventListener("click", given.onClick);
+  if (given.onClick) element.addEventListener("click", given.onClick as EventListener);
   if (element instanceof HTMLButtonElement) element.type = "button";
   element.append(...children.filter((child) => child !== null));
   return element;

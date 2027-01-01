@@ -1,5 +1,6 @@
 /* Light first, and the same names again for dark. Blue is the computer's work: full for what is in use, and a paler step
-   of the same blue for what is kept. Amber and red are only for what a person should look at, and never alone. */
+   of the same blue for what is kept. Amber and red are only for what a person should look at, and never alone. In the
+   history orange is time that was lost, and its paler step is less of it. */
 
 :root {
   color-scheme: light dark;
@@ -15,6 +16,9 @@
   --wash: #eaf2fc;
   --amber: #fbb315;
   --amber-wash: #fff4d9;
+  --lost: #eb6834;
+  --lost-pale: #f6b596;
+  --even: #c9cacd;
   --red: #c42b2c;
   --red-wash: #fdeaea;
   --on-strong: #ffffff;
@@ -36,6 +40,9 @@
     --pale: #1757ac;
     --wash: #14243a;
     --amber-wash: #33270b;
+    --lost: #d95926;
+    --lost-pale: #87391b;
+    --even: #55585e;
     --red: #f08180;
     --red-wash: #3a1a1b;
     --on-strong: #17181a;
@@ -159,6 +166,39 @@ button.danger.sure:not(:disabled) {
 [data-state="live"] .dot {
   background: var(--blue);
   border-color: var(--blue);
+}
+
+nav {
+  display: flex;
+  gap: 0.25rem;
+}
+
+nav a {
+  color: var(--soft);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0.3rem 0.75rem;
+  border-radius: 0.5rem;
+}
+
+nav a:hover {
+  color: var(--ink);
+}
+
+nav [aria-current] {
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: var(--shade);
+}
+
+/* The name of a sort may be long. */
+h1.of-sort {
+  font-size: clamp(2rem, 4.5vw, 3.25rem);
+  line-height: 1.1;
+}
+
+h1:focus {
+  outline: none;
 }
 
 h1 {
@@ -449,7 +489,7 @@ td:first-child {
 
 /* The runs */
 
-main > section + section {
+main section + section {
   margin-top: 2rem;
 }
 
@@ -850,6 +890,355 @@ pre:focus-visible {
   max-width: calc(100% - 2rem);
 }
 
+/* The history */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 1.25rem;
+  color: var(--soft);
+}
+
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+select {
+  font: inherit;
+  font-weight: 550;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--base);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  max-width: 15rem;
+  text-overflow: ellipsis;
+}
+
+.as-of {
+  margin-left: auto;
+}
+
+/* Only if it takes long enough to be seen. */
+main {
+  transition: opacity 0.15s;
+}
+
+.asking main {
+  opacity: 0.5;
+  transition-delay: 0.2s;
+}
+
+.back {
+  margin-top: 1.25rem;
+}
+
+.back::before {
+  content: "← ";
+  color: var(--soft);
+}
+
+.back a,
+.sorts a {
+  color: var(--ink);
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--base);
+}
+
+.back a:hover,
+.sorts a:hover {
+  text-decoration-color: currentColor;
+}
+
+.timeline .plot,
+.timeline .scale {
+  height: 150px;
+}
+
+.timeline .scale {
+  width: 4rem;
+}
+
+.timeline .plot,
+.timeline .axis {
+  margin-left: 4rem;
+}
+
+.timeline .foot {
+  margin-top: 0.75rem;
+}
+
+/* A dot at the top has half of it above. */
+.timeline svg {
+  overflow: visible;
+}
+
+.timeline circle {
+  stroke: var(--card);
+  stroke-width: 2;
+}
+
+.timeline path.expected {
+  stroke: var(--soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--ink);
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.tip {
+  z-index: 1;
+}
+
+/* The key of a line, and of a value beside the pointer. */
+i.key {
+  height: 0.2rem;
+  border-radius: 0.1rem;
+  vertical-align: middle;
+}
+
+i.key.expected {
+  background: repeating-linear-gradient(90deg, var(--soft) 0 4px, transparent 4px 6px);
+}
+
+i.ran,
+i.passed,
+i.real,
+i.farLess {
+  background: var(--blue);
+}
+
+i.less {
+  background: var(--pale);
+}
+
+i.right,
+i.cut-short {
+  background: var(--even);
+}
+
+i.more {
+  background: var(--lost-pale);
+}
+
+i.waited,
+i.farMore {
+  background: var(--lost);
+}
+
+i.failed {
+  background: var(--red);
+}
+
+.column.ran,
+.column.passed,
+circle.real {
+  fill: var(--blue);
+}
+
+.column.waited {
+  fill: var(--lost);
+}
+
+.column.cut-short {
+  fill: var(--even);
+}
+
+.column.failed {
+  fill: var(--red);
+}
+
+.wide {
+  overflow-x: auto;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.wide button:not(.name, th button) {
+  margin: 0.75rem 0.5rem;
+}
+
+.wide th,
+.wide td {
+  padding: 0.55rem 0.75rem;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  vertical-align: top;
+}
+
+.wide thead th {
+  color: var(--soft);
+  font-weight: 550;
+  font-size: 0.9375rem;
+}
+
+.wide tbody th {
+  font-weight: 400;
+}
+
+.wide tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.wide tbody tr:hover > * {
+  background: color-mix(in srgb, var(--wash) 45%, var(--card));
+}
+
+/* The name stays while the numbers move. */
+.wide th:first-child {
+  position: sticky;
+  left: -0.75rem;
+  background: var(--card);
+}
+
+.sorts tbody th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 10rem;
+  max-width: 24rem;
+}
+
+.sorts th button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+}
+
+.sorts th button:hover {
+  color: var(--ink);
+}
+
+.sorts [aria-sort] button {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.sorts [aria-sort="descending"] button::after {
+  content: " ↓";
+}
+
+.sorts [aria-sort="ascending"] button::after {
+  content: " ↑";
+}
+
+.sorts .project {
+  display: block;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+.sorts .bar {
+  display: block;
+  width: 7rem;
+  margin: 0.3rem 0 0 auto;
+}
+
+.share,
+.unknown {
+  color: var(--soft);
+}
+
+.last td:nth-child(3),
+.last td:nth-child(n + 8),
+.last th:nth-child(3),
+.last th:nth-child(n + 8) {
+  text-align: left;
+}
+
+.last .name {
+  text-decoration: underline;
+  text-decoration-color: var(--base);
+  text-underline-offset: 0.2em;
+}
+
+/* Here only the number opens it. */
+.last .name::after {
+  content: none;
+}
+
+.last .state {
+  font-size: inherit;
+  margin: 0;
+}
+
+.last .state[data-state="passed"]::before {
+  border-color: var(--blue);
+}
+
+.small {
+  font-size: 0.9375rem;
+}
+
+.expected.card {
+  margin-top: 0.75rem;
+}
+
+.measured {
+  display: grid;
+  gap: 0.9rem;
+  margin: 1rem 0;
+}
+
+.measured li {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.3rem 1rem;
+}
+
+.measured span {
+  color: var(--soft);
+}
+
+.parts {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  height: 0.75rem;
+  border-radius: 0.375rem;
+  overflow: hidden;
+}
+
+.parts i {
+  flex: 0 1 0;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.tiles li {
+  display: grid;
+  color: var(--soft);
+}
+
+.tiles strong {
+  color: var(--ink);
+  font-size: 2rem;
+  line-height: 1.25;
+  font-weight: 660;
+  letter-spacing: -0.025em;
+}
+
+.tiles small {
+  font-size: 0.875rem;
+}
+
 /* Narrower windows */
 
 @media (max-width: 68rem) {
@@ -876,6 +1265,30 @@ pre:focus-visible {
 }
 
 @media (max-width: 36rem) {
+  .filters label {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  select {
+    flex: 0 1 65%;
+  }
+
+  .wide.card {
+    margin-inline: -1rem;
+    border-radius: 0;
+    padding-inline: 1rem;
+  }
+
+  .wide th:first-child {
+    left: -1rem;
+  }
+
+  .sorts tbody th {
+    min-width: 8.5rem;
+    max-width: 8.5rem;
+  }
+
   .runs > li {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-inline: 1rem;
@@ -930,7 +1343,21 @@ pre:focus-visible {
     background: Highlight;
   }
 
+  i:is(.ran, .passed, .real, .farLess, .less) {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .timeline .waited,
+  .timeline .failed,
+  i:is(.waited, .failed, .more, .farMore) {
+    forced-color-adjust: none;
+    fill: CanvasText;
+    background: CanvasText;
+  }
+
   i.kept,
+  i:is(.right, .cut-short),
   .track .late {
     forced-color-adjust: none;
     background: GrayText;

@@ -6,7 +6,16 @@
 import { lives } from "../platform/process.ts";
 import { LogReader } from "../runner/log-reader.ts";
 import type { RunId } from "../scheduler/types.ts";
-import { pageCloseCodes, type FromPage, type Moment, type Order, type ThisComputer, type ToPage } from "./page-protocol.ts";
+import {
+  pageCloseCodes,
+  type FromPage,
+  type HistoryAnswer,
+  type HistoryQuestion,
+  type Moment,
+  type Order,
+  type ThisComputer,
+  type ToPage,
+} from "./page-protocol.ts";
 import { parseObject, type OneRun } from "./protocol.ts";
 
 /** Of a WebSocket, what this needs. */
@@ -30,6 +39,8 @@ export interface Live {
   logOf(id: RunId): string;
   /** Returns what is wrong, for the person. */
   obey(order: Order): string | null;
+  /** What was. It comes later, as it takes long. Null if it failed, or if it isn't wanted any more. */
+  history(question: HistoryQuestion, isWanted: () => boolean): Promise<HistoryAnswer | null>;
   /** One page that fails must not end the service. */
   guard(act: () => void): boolean;
 }
@@ -64,6 +75,7 @@ export class PageSocket {
   #toldQueue = "";
   #watched: Watched | null = null;
   #slowSince: number | null = null;
+  #question: number | null = null;
 
   constructor(
     private readonly live: Live,
@@ -95,6 +107,7 @@ export class PageSocket {
     }
     if (!message) return false;
     if (message.type === "watch") this.#watch(message.run);
+    if (message.type === "look") void this.#look(message.question, message.at);
     if (message.type === "order") {
       let trouble: string | null = "It failed. There is more in service.log.";
       this.live.guard(() => (trouble = this.live.obey(message.what)));
@@ -137,6 +150,13 @@ export class PageSocket {
 
   tellPast(moment: Moment): void {
     if (this.#keepsUp()) this.#send({ type: "past", moment });
+  }
+
+  async #look(question: number, at: HistoryQuestion): Promise<void> {
+    this.#question = question;
+    const isWanted = () => this.#wire !== null && this.#question === question;
+    const answer = await this.live.history(at, isWanted);
+    if (isWanted()) this.#send({ type: "history", question, answer });
   }
 
   #watch(id: RunId | null): void {
@@ -193,11 +213,31 @@ export class PageSocket {
 
 const isRun = (value: unknown): value is RunId => Number.isSafeInteger(value) && (value as number) > 0;
 
+const isText = (value: unknown): value is string => typeof value === "string";
+const isTextOrNull = (value: unknown): value is string | null => value === null || isText(value);
+/** A hundred years. Dates end somewhere. */
+const mostDays = 36_500;
+
+function readQuestion(value: unknown): HistoryQuestion | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { days, project, requester, sort } = value as Record<string, unknown>;
+  if (days !== null && !(Number.isSafeInteger(days) && (days as number) > 0 && (days as number) <= mostDays)) return null;
+  if (!isTextOrNull(project) || !isTextOrNull(requester)) return null;
+  const rest = { days: days as number | null, project, requester };
+  if (sort === null) return { ...rest, sort };
+  const of = sort as Record<string, unknown> | undefined;
+  return isText(of?.project) && isText(of.name) ? { ...rest, sort: { project: of.project, name: of.name } } : null;
+}
+
 /** Null if it makes no sense. */
 export function readFromPage(text: string): FromPage | null {
   const message = parseObject(text);
   if (message?.type === "key" && typeof message.key === "string") return { type: "key", key: message.key };
   if (message?.type === "watch" && (message.run === null || isRun(message.run))) return { type: "watch", run: message.run };
+  if (message?.type === "look" && typeof message.question === "number") {
+    const at = readQuestion(message.at);
+    return at && { type: "look", question: message.question, at };
+  }
   if (message?.type !== "order" || typeof message.order !== "number") return null;
   const what = message.what as Record<string, unknown> | null;
   const order = { type: "order", order: message.order } as const;

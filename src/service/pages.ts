@@ -3,7 +3,8 @@
 // The token of `service.json` opens everything, so no browser ever gets it. This is what happens instead:
 // - `kirokiu open` has the token, and asks for a ticket. It is good for one browser, once, for two minutes.
 // - The browser comes with the ticket and gets two things made from the token: a cookie, and a key that the page keeps.
-// - Files need the cookie, and the connection of the page needs both.
+// - Files need the cookie, and the connection of the page needs both. Everything that a page shows comes over that
+//   connection, what goes on and the history alike. The files are the same for everybody.
 //
 // Two, because neither is enough. Browsers send a cookie for 127.0.0.1 to every port of it, so any other program there
 // that the person opens sees it. And what a page keeps could be read by a script that got into it, while no script
@@ -17,6 +18,9 @@ import { PageSocket, type Live, type Wire } from "./page-socket.ts";
 const ticketMs = 2 * 60 * 1000;
 /** More than a person has open. Each one costs a little. */
 const mostPages = 20;
+
+/** Each page by its path, and the file that it is. */
+const views: Record<string, string> = { "/": "/page/now.html", "/history": "/page/history.html" };
 
 export interface PagesWorld extends Live {
   port: number;
@@ -71,8 +75,9 @@ export class Pages {
   /** Null if this isn't for a page. The host and the origin were looked at before. `upgrade` makes it a WebSocket. */
   answer(request: Request, upgrade: (page: PageSocket) => boolean): Response | undefined | null {
     const { pathname, searchParams } = new URL(request.url);
-    const file = this.#world.files.get(pathname === "/" ? "/page/now.html" : pathname);
-    const isPage = pathname === "/" || pathname === "/open";
+    const isView = Object.hasOwn(views, pathname);
+    const file = this.#world.files.get(isView ? views[pathname]! : pathname);
+    const isPage = isView || pathname === "/open";
     if (!file && !isPage && pathname !== "/live") return null;
     if (request.method !== "GET") return note(405, "Only GET.");
     if (isFromElsewhere(request, isPage)) return new Response("Not for other websites\n", { status: 403, headers: this.#headers() });

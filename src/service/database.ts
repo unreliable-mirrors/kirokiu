@@ -147,6 +147,41 @@ const telling = {
   waiting: "TRUE",
 };
 
+export type Telling = keyof typeof telling;
+const tellings = Object.keys(telling) as Telling[];
+/** All of them for one run as one number, a bit for each. */
+const allTellings = tellings.map((which, i) => `(ifnull(${telling[which]}, 0) << ${i})`).join(" | ");
+
+/** Whether a run is one of those that `lastOf` would give. */
+export const tells = ({ telling }: Pick<PastRun, "telling">, which: Telling): boolean => (telling & (1 << tellings.indexOf(which))) !== 0;
+
+/** More of a name is never looked at: two that differ only behind it count as the same in the history. */
+const mostOfName = 300;
+const named = (column: "project" | "name" | "requester") => `substr(${column}, 1, ${mostOfName})`;
+
+/** Which runs of the past. Null takes them all. */
+export interface PastFilter {
+  /** Those that ended from then on. */
+  since: number | null;
+  project: string | null;
+  name: string | null;
+  requester: string | null;
+}
+
+/** A run that is over, with what is needed to count it. */
+export interface PastRun
+  extends Pick<
+    RunRow,
+    | "id" | "project" | "name" | "state" | "work" | "askedAt" | "startedAt"
+    | "processorSeconds" | "peakMemoryGiB" | "expectedProcessors" | "expectedMemoryGiB" | "expectedMs"
+  > {
+  endedAt: number;
+  /** 1 if it is a `hold` that did nothing. */
+  letGo: number;
+  /** See `tells`. */
+  telling: number;
+}
+
 /** The whole computer at one moment. */
 export interface ComputerUse {
   /** Logical processors in use by all programs, on average since the last time. */
@@ -267,7 +302,7 @@ export class Store {
   }
 
   /** The last runs of a sort that ended and tell something, the last one first. */
-  lastOf({ project, name }: Sort, which: keyof typeof telling, most: number): EndedRun[] {
+  lastOf({ project, name }: Sort, which: Telling, most: number): EndedRun[] {
     return this.#database
       .query(
         `SELECT * FROM runs WHERE project = ? AND name = ? AND startedAt IS NOT NULL AND endedAt IS NOT NULL
@@ -286,6 +321,35 @@ export class Store {
          GROUP BY project, name ORDER BY lastAt DESC`,
       )
       .all(name) as EndedSort[];
+  }
+
+  /** The highest number that a run has, or 0. */
+  lastId(): RunId {
+    return (this.#database.query("SELECT ifnull(max(id), 0) AS id FROM runs").get() as { id: RunId }).id;
+  }
+
+  /**
+   * Those with these numbers that are over, the last one first. The whole past is read in many such pieces: each is
+   * short, as nothing else goes on in the service meanwhile.
+   */
+  past(from: RunId, to: RunId, { since, project, name, requester }: PastFilter): PastRun[] {
+    return this.#database
+      .query(
+        `SELECT id, ${named("project")} AS project, ${named("name")} AS name, state, work, askedAt, startedAt, endedAt,
+         processorSeconds, peakMemoryGiB, expectedProcessors, expectedMemoryGiB, expectedMs,
+         ifnull(NOT ${didSomething}, 0) AS letGo, ${allTellings} AS telling FROM runs
+         WHERE id BETWEEN $from AND $to AND endedAt >= ifnull($since, endedAt)
+         AND ($project IS NULL OR ${named("project")} = $project) AND ($name IS NULL OR ${named("name")} = $name)
+         AND ($requester IS NULL OR ${named("requester")} = $requester) ORDER BY id DESC`,
+      )
+      .all({ from, to, since, project, name, requester }) as PastRun[];
+  }
+
+  /** For which projects the runs with these numbers were, and who asked. */
+  namesOf(from: RunId, to: RunId): { project: string; requester: string | null }[] {
+    return this.#database
+      .query(`SELECT DISTINCT ${named("project")} AS project, ${named("requester")} AS requester FROM runs WHERE id BETWEEN ? AND ?`)
+      .all(from, to) as { project: string; requester: string | null }[];
   }
 
   addComputer(at: number, { processors, memoryGiB, freeMemoryGiB, running, waiting }: ComputerUse): void {
