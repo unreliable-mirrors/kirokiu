@@ -2,13 +2,14 @@
 
 import type { Reason } from "./scheduler/types.ts";
 import type { OlderHolder, QueueView, RunningView, WaitingView } from "./service/protocol.ts";
-import { clock, duration, olderInWords, olderTroubles, reasonInWords, startInWords } from "./words.ts";
+import { clean, clock, duration, olderInWords, olderTroubles, oneLine, pauseInWords, reasonInWords, startInWords } from "./words.ts";
 
 /** Each part is a list of lines. `ownFolder` is that of `olderTroubles`. */
 export function queueInWords(view: QueueView, ownFolder: string | null = null): string {
   const holders = view.older?.holders ?? [];
   const parts = [
     view.beginning ? ["The service has just started: nobody new goes for a few seconds."] : [],
+    view.pausedSince === null ? [] : [`${pauseInWords(view.pausedSince)} kirokiu open shows where.`],
     view.running.map((run) => runningInWords(run, view.now)),
     holders.map((holder) => olderInWords({ ...holder, label: oneLine(holder.label) }, view.now)),
     view.waiting.map((run) => waitingInWords(run, view.now)),
@@ -43,24 +44,17 @@ const title = ({ id, name, project, kind }: Shown) =>
 const origin = ({ requester, folder }: Shown) => 
   requester === null ? `In ${oneLine(folder)}` : `Asked by ${oneLine(requester)}, in ${oneLine(folder)}`;
 
-/** A name may hold anything, and must not look like another line or do something to a terminal. */
-const clean = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ");
-
-function oneLine(text: string): string {
-  const most = 100;
-  const line = clean(text);
-  return line.length > most ? `${line.slice(0, most)}…` : line;
-}
 
 /**
  * `kirokiu queue --json`. The README promises it to programs: something may be added, but nothing may be renamed, left
  * out or change its meaning. So it isn't simply what the service sends.
  */
 export function queueAsJson(view: QueueView, ownFolder: string | null = null) {
-  const { now, beginning, running, waiting, older } = view;
+  const { now, beginning, pausedSince, running, waiting, older } = view;
   return {
     now,
     beginning,
+    pausedSince: pausedSince === null ? null : Math.round(pausedSince),
     running: running.map((run) => ({
       ...common(run),
       startedAt: run.startedAt,

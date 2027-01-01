@@ -17,7 +17,7 @@
   },
   "scripts": {
     "check": "bun scripts/check.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/page",
     "test": "bun test --parallel=3 --max-concurrency 4 --only-failures"
   },
   "devDependencies": {

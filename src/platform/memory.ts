@@ -13,16 +13,19 @@ export interface Memory {
   freeGiB: number;
   /** Physical memory that is in use and can't be taken back. */
   inUseGiB: number;
+  /** All that there is, or the limit if that is less. */
+  totalGiB: number;
 }
 
 interface Bytes {
   free: number;
   inUse: number;
+  total: number;
 }
 
 export function readMemory(): Memory {
-  const { free, inUse } = ofThisSystem() ?? { free: freemem(), inUse: totalmem() - freemem() };
-  return { freeGiB: Math.max(0, free) / GiB, inUseGiB: Math.max(0, inUse) / GiB };
+  const { free, inUse, total } = ofThisSystem() ?? { free: freemem(), inUse: totalmem() - freemem(), total: totalmem() };
+  return { freeGiB: Math.max(0, free) / GiB, inUseGiB: Math.max(0, inUse) / GiB, totalGiB: total / GiB };
 }
 
 export const freeMemoryGiB = (): number => readMemory().freeGiB;
@@ -39,14 +42,14 @@ function onWindows(): Bytes | null {
   if (!kernel32().GlobalMemoryStatusEx(ptr(status))) return null;
   const at = (offset: number) => Number(status.getBigUint64(offset, true));
   const [total, physical, promisable] = [at(8), at(16), at(32)];
-  return { free: Math.min(physical, promisable), inUse: total - physical };
+  return { free: Math.min(physical, promisable), inUse: total - physical, total };
 }
 
 /** In a container, or wherever else a limit is set, what is left up to that limit counts, if it is less. */
 function onLinux(): Bytes | null {
   const info = readText("/proc/meminfo") ?? "";
   const of = (name: string) => Number(info.match(new RegExp(`^${name}:\\s+(\\d+) kB`, "m"))?.[1] ?? NaN) * 1024;
-  const computer = { free: of("MemAvailable"), inUse: of("MemTotal") - of("MemAvailable") };
+  const computer = { free: of("MemAvailable"), inUse: of("MemTotal") - of("MemAvailable"), total: of("MemTotal") };
   if (Number.isNaN(computer.inUse)) return null;
   return limits().reduce((least, limit) => (limit.free < least.free ? limit : least), computer);
 }
@@ -65,7 +68,7 @@ function limits(): Bytes[] {
       // Files that were read are in it too, and those not used lately are taken back first.
       const stat = readText(join(folder, "memory.stat")) ?? "";
       const inUse = used - Number(stat.match(new RegExp(`^${cache} (\\d+)$`, "m"))?.[1] ?? 0);
-      found.push({ free: limit - inUse, inUse });
+      found.push({ free: limit - inUse, inUse, total: limit });
     }
   };
   look("/sys/fs/cgroup", groups.match(/^0::(\/.*)$/m)?.[1], ["memory.max", "memory.current", "inactive_file"]);
@@ -111,5 +114,5 @@ function onMac(): Bytes | null {
   if (mac.symbols.host_statistics64(mac.host, vmInfo, ptr(statistics), ptr(length)) !== 0 || !mac.pageSize) return null;
   const [wired, purgeable, compressed, ofPrograms] = [3, 22, 32, 35].map((i) => statistics[i]!) as [number, number, number, number];
   const inUse = (ofPrograms - purgeable + wired + compressed) * mac.pageSize;
-  return { free: totalmem() - inUse, inUse };
+  return { free: totalmem() - inUse, inUse, total: totalmem() };
 }

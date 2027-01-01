@@ -91,6 +91,53 @@ test("nothing is granted at the beginning, and then the first ones are", () => {
   expect(c.last().type).toBe("granted");
 });
 
+test("while a person has paused the queue nobody is granted anything, what runs goes on, and the next service keeps it", () => {
+  const desk = Object.assign(makeDesk(), { kept: null as number | null });
+  const pause = { read: () => desk.kept, write: (since: number | null) => void (desk.kept = since) };
+  Object.assign(desk, { pause });
+  desk.restart();
+  desk.turns.begin();
+  const [a, b] = [makeRunner(desk, "a", 1), makeRunner(desk, "b", 2)];
+  a.connect();
+  desk.turns.pause(true);
+  b.connect();
+  expect(b.last()).toMatchObject({ type: "waiting", reasons: [{ type: "paused" }] });
+  a.end();
+  expect(desk.turns.view()).toMatchObject({ pausedSince: desk.time, running: [] });
+  desk.restart();
+  b.connect();
+  desk.turns.begin();
+  expect([b.grants(), desk.turns.view().pausedSince]).toEqual([0, desk.time]);
+  desk.turns.pause(false);
+  expect([b.grants(), desk.turns.view().pausedSince, desk.kept]).toEqual([1, null, null]);
+});
+
+test("the last one that a person moved to the front goes next, also if two are moved at the same moment", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((name, i) => makeRunner(desk, name, i + 1)) as [Runs, Runs, Runs, Runs];
+  for (const runner of [a, b, c, d]) runner.connect();
+  expect([c, d].map((runner) => desk.turns.moveToFront(runner.id))).toEqual([true, true]);
+  expect(desk.turns.view().waiting.map(({ id }) => id)).toEqual([d.id, c.id]);
+  expect(desk.turns.moveToFront(a.id)).toBe(false);
+  a.end();
+  expect([d.grants(), c.grants()]).toEqual([1, 0]);
+});
+
+test("one that is asked to stop keeps its turn until its runner has ended it, and hears it again after a new connection", () => {
+  const desk = makeDesk();
+  desk.turns.begin();
+  const a = makeRunner(desk, "a", 1);
+  a.connect("deaf");
+  expect(desk.turns.askToStop(a.id)).toBe(true);
+  a.disconnect();
+  a.connect();
+  expect(a.heard.map(({ type }) => type)).toEqual(["granted", "stop"]);
+  expect([desk.row("a").state, desk.turns.view().running[0]!.stoppingSince]).toEqual(["running", desk.time]);
+  a.end("stopped", 143);
+  expect([desk.row("a").state, desk.turns.askToStop(a.id)]).toEqual(["stopped", false]);
+});
+
 test("a turn is in the database before its runner hears of it, and starts at the scheduler's now", () => {
   const desk = makeDesk();
   desk.turns.begin();

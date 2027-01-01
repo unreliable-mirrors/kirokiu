@@ -24,6 +24,8 @@ export const paths = {
   queue: "/queue",
   /** GET, with `?id=<id>`: `RunAnswer`. */
   run: "/run",
+  /** POST: `TicketAnswer`, for the browser. GET, with `?ticket=<ticket>`: `TicketUse`. */
+  ticket: "/ticket",
   /** POST: the service ends. Runs go on. */
   stop: "/stop",
   /** The WebSocket of a runner. */
@@ -55,6 +57,16 @@ export interface Welcome {
    * - `too-old`: the service no longer understands this command.
    */
   answer: "welcome" | "restarting" | "too-old";
+}
+
+/** See `pages.ts`. */
+export interface TicketAnswer {
+  ticket: string;
+}
+
+export interface TicketUse {
+  /** A browser has come with it. */
+  isUsed: boolean;
 }
 
 export interface ServiceStatus {
@@ -137,6 +149,8 @@ export type ServiceMessage =
     }
   /** It may come again after a new connection, for the same turn. */
   | { type: "granted"; id: RunId; grantedAt: number }
+  /** A person wants its end. The runner ends it as if it had got a signal. Older ones don't know it, and go on. */
+  | { type: "stop"; id: RunId }
   /** The end is written down. */
   | { type: "ended"; id: RunId };
 
@@ -153,6 +167,8 @@ interface RunView {
   expected: Cost;
   /** It is a `hold`: it has no output here, and nobody but its caller can end its work. */
   hold: boolean;
+  /** When a person asked for its end on the dashboard. */
+  stoppingSince: number | null;
 }
 
 export interface RunningView extends RunView {
@@ -162,6 +178,9 @@ export interface RunningView extends RunView {
   /** In use now. Null until it is measured. */
   processors: number | null;
   memoryGiB: number | null;
+  measuredAt: number | null;
+  /** The most that it had at once. */
+  peakMemoryGiB: number | null;
 }
 
 export interface WaitingView extends RunView {
@@ -174,6 +193,8 @@ export interface WaitingView extends RunView {
 export interface QueueView {
   now: number;
   beginning: boolean;
+  /** When a person paused the queue, or null. */
+  pausedSince: number | null;
   /** The first that started is the first. */
   running: RunningView[];
   /** The next one first. */
@@ -204,7 +225,7 @@ export interface OlderHolder {
 /** `lost`: its runner was gone without a word. */
 export type EndState = "passed" | "failed" | "stopped" | "lost";
 
-export interface EndedView extends RunView {
+export interface EndedView extends Omit<RunView, "stoppingSince"> {
   /** Null if it never had its turn. */
   startedAt: number | null;
   endedAt: number;

@@ -24,6 +24,11 @@ export class LogReader {
     }
   }
 
+  /** How many bytes are still to be read. */
+  get behind(): number {
+    return fstatSync(this.#file!).size - this.#at;
+  }
+
   /** What was added, or null if there is nothing new. */
   read(most = chunkBytes): Uint8Array | null {
     const piece = this.#readAt(this.#at, most);

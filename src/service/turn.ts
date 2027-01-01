@@ -14,6 +14,8 @@ export interface TurnOptions extends ClientOptions {
   onWaiting?: (place: Place) => void;
   /** Called when the service is gone, and when another one has answered. */
   onConnection?: (connected: boolean) => void;
+  /** Called when a person wants its end, maybe more than once. Nothing else happens by itself. */
+  onStop?: () => void;
 }
 
 /** How long one that waits goes on without an answer, before the first one and after it. */
@@ -167,6 +169,8 @@ export class Turn {
       // It comes again with each new connection, and means the same turn. One that gave up has sent its end already.
       this.#ask.grantedAt ??= message.grantedAt;
       this.#grant.resolve(message.id);
+    } else if (message.type === "stop") {
+      if (!this.#ending) this.#options.onStop?.();
     } else if (message.type === "ended") {
       // Without having said so itself, somebody else ended it: then it has no turn.
       this.#grant.reject(new KirokiuError("The run was ended before it got its turn"));

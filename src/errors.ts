@@ -31,11 +31,3 @@ export class UsageError extends KirokiuError {
   }
 }
 
-/** For a command that the architecture names and a later issue builds. */
-export class NotBuiltYet extends KirokiuError {
-  constructor(command: string, issue: number) {
-    super(
-      `kirokiu ${command} doesn't exist yet. It is planned: https://github.com/unreliable-mirrors/kirokiu/issues/${issue}`,
-    );
-  }
-}

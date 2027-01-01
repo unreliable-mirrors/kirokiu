@@ -66,5 +66,12 @@ jobs:
           kirokiu setup --undo --yes
           test ! -e ~/.claude/CLAUDE.md
           test ! -e ~/.claude/settings.json
+      # Linux has no browser for a person here.
+      - name: Open the dashboard in the browser
+        if: runner.os != 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          kirokiu open
+          kirokiu service stop
       - name: How long the hook takes
         run: bun source/scripts/hook-speed.ts

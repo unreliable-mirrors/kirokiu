@@ -18,8 +18,9 @@ const common = {
   askedAt: now - 15 * minute,
   expected: { processors: 4, memoryGiB: 6, ms: 10 * minute },
   hold: false,
+  stoppingSince: null,
 };
-const runs: RunningView = { ...common, startedAt: now - 6 * minute, expectedEnd: now + 4 * minute, processors: null, memoryGiB: null };
+const runs: RunningView = { ...common, startedAt: now - 6 * minute, expectedEnd: now + 4 * minute, processors: null, memoryGiB: null, measuredAt: null, peakMemoryGiB: null };
 const waits: WaitingView = {
   ...common,
   id: 42,
@@ -30,7 +31,7 @@ const waits: WaitingView = {
   reasons: [{ type: "wants-alone", running: 1 }],
   expectedStart: now + 4 * minute,
 };
-const view = (given: Partial<QueueView> = {}): QueueView => ({ now, beginning: false, running: [], waiting: [], ...given });
+const view = (given: Partial<QueueView> = {}): QueueView => ({ now, beginning: false, pausedSince: null, running: [], waiting: [], ...given });
 
 test("one line for each run: since when, how long still, who asked, and for one that waits its place, reason and start", () => {
   expect(queueInWords(view({ running: [runs], waiting: [waits] }))).toBe(
@@ -43,6 +44,13 @@ run 42 "benchmark" of a-game (--alone) waits at place 1: it wants the computer f
 test("an empty queue says that it is empty, and a service that has just started says so too", () => {
   expect(queueInWords(view())).toBe("Nothing runs, and nothing waits.\n");
   expect(queueInWords(view({ beginning: true }))).toMatch(/^The service has just started: .*\nNothing runs, and nothing waits\.\n$/);
+});
+
+test("a pause is the first thing that it says, with since when", () => {
+  expect(queueInWords(view({ pausedSince: now - 6 * minute }))).toBe(
+    "A person paused the queue at 14:14. What runs goes on, and nothing new starts until a person lets it go on. kirokiu open shows where.\nNothing runs, and nothing waits.\n",
+  );
+  expect(queueAsJson(view({ pausedSince: now - 0.4 })).pausedSince).toBe(now);
 });
 
 const older = {

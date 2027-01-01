@@ -2,7 +2,33 @@
 // browser has.
 
 import type { Reason } from "./scheduler/types.ts";
+import type { Flag } from "./service/page-protocol.ts";
 import type { EndedView, EndState, OlderHolder, OlderQueue } from "./service/protocol.ts";
+
+/** A name may hold anything, and must not look like another line, turn around what follows or do something to a terminal. */
+export const clean = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ");
+
+export function oneLine(text: string, most = 100): string {
+  const line = clean(text);
+  return line.length > most ? `${line.slice(0, most)}…` : line;
+}
+
+export const pauseInWords = (since: number) =>
+  `A person paused the queue at ${clock(since)}. What runs goes on, and nothing new starts until a person lets it go on.`;
+
+/** What a person may want to look at. Nothing is stopped for it. */
+export function flagInWords(flag: Flag, now: number): string {
+  switch (flag.type) {
+    case "silent":
+      return `no output and no processor use for ${duration(now - flag.since)}`;
+    case "idle":
+      return `no processor use for ${duration(now - flag.since)}`;
+    case "late":
+      return "more than twice the expected time";
+    case "memory":
+      return `it took up to ${amount(flag.peakGiB)} GiB of memory, and ${amount(flag.expectedGiB)} were expected`;
+  }
+}
 
 /** Goes on after "it waits: " or after a comma. */
 export function reasonInWords(reason: Reason): string {
@@ -103,4 +129,4 @@ export function duration(ms: number): string {
 }
 
 /** One digit after the point, if it says anything. */
-const amount = (value: number) => String(Math.round(value * 10) / 10);
+export const amount = (value: number) => String(Math.round(value * 10) / 10);

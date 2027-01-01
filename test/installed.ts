@@ -126,6 +126,14 @@ process.exit(44);\n`,
         const { stderr, ...rest } = call(run, { CI: undefined }, project);
         same("run with the service", rest, { exitCode: 0, stdout: expected.stdout });
         same("its preload", preloaded(), [script]);
+        // The page is made from its source where it is, so all of it has to be there.
+        const link = call(["open", "--link"]).stdout.trim();
+        const entered = await fetch(link);
+        const headers = { cookie: entered.headers.get("set-cookie")!.split(";")[0]! };
+        for (const path of ["/", "/words.ts", "/page/now.ts", "/page/chart.ts", "/page/page.css", "/page/icon.svg"]) {
+          const { status } = await fetch(new URL(path, link), { headers });
+          same(`the dashboard, ${path}`, status, 200);
+        }
         if (existsSync(join(folder, "home/sprung"))) throw new Error("code from the home folder ran in the service");
         if (!/^kirokiu: run 1 waits at place 1: .*\n$/.test(stderr)) throw new Error(`run: not one line: ${stderr}`);
       } finally {

@@ -16,7 +16,7 @@ import { measure } from "./measure.ts";
 import { Output } from "./output.ts";
 import { projectOf } from "./project.ts";
 import { requesterOf } from "./requester.ts";
-import { Stop } from "./stop.ts";
+import { Stop, stoppedByPerson } from "./stop.ts";
 import { makeWaitingLines } from "./waiting.ts";
 
 export interface Order {
@@ -80,6 +80,7 @@ async function runInTurn(order: Order, program: Program, stop: Stop): Promise<nu
     {
       home,
       onWaiting: makeWaitingLines(say),
+      onStop: () => stoppedByPerson(stop, say, "a person stopped this run on the dashboard"),
       aroundStart: (start) => (tree ? tree.aroundStart(start) : start()),
     },
   );

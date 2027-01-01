@@ -31,6 +31,8 @@ export interface World {
   endLeftovers(run: RunId): boolean;
   /** To the older queue's lock files. Missing while it is off. */
   bridge?: Bridge | null;
+  /** Since when the queue is paused, kept for the next service. Without it a pause ends with this one. */
+  pause?: { read(): number | null; write(since: number | null): void };
   log(message: string): void;
 }
 
@@ -40,6 +42,9 @@ interface Current {
   runner: Runner | null;
   /** The last thing that was measured. */
   use: Use | null;
+  measuredAt: number | null;
+  /** When a person asked for its end. Only its runner can end it, and tells when it has. */
+  stoppingSince: number | null;
   /** The last thing that its runner was told, so that it hears only what is new. */
   told: string;
 }
@@ -55,10 +60,12 @@ export class Turns {
   #beginning = true;
   #stopped = false;
   #decision: Decision | null = null;
+  #pausedSince: number | null;
 
   /** Goes on with what the database knows. Nothing is granted until `begin`, so that runners can come back first. */
   constructor(world: World) {
     this.#world = world;
+    this.#pausedSince = world.pause?.read() ?? null;
     for (const row of world.store.current()) this.#keep(row);
     this.check();
   }
@@ -69,6 +76,11 @@ export class Turns {
 
   get ids(): ReadonlySet<RunId> {
     return new Set(this.#runs.keys());
+  }
+
+  /** Whether it waits or runs. */
+  has(id: RunId): boolean {
+    return this.#runs.has(id);
   }
 
   count(state: "running" | "waiting"): number {
@@ -98,6 +110,8 @@ export class Turns {
     run.runner = runner;
     run.told = "";
     if (run.row.state === "running") this.#tell(run, { type: "granted", id: row.id, grantedAt: run.row.startedAt! });
+    // It may not have heard it before its last connection broke.
+    if (run.stoppingSince !== null) runner.send({ type: "stop", id: row.id });
     this.schedule();
     return row.id;
   }
@@ -138,6 +152,40 @@ export class Turns {
       this.#world.store.addSample(id, this.#world.now(), use);
     });
     run.use = use;
+    run.measuredAt = this.#world.now();
+  }
+
+  /** Nothing new starts until a person lets it go on. What runs isn't touched. */
+  pause(isPaused: boolean): void {
+    if (isPaused === (this.#pausedSince !== null)) return;
+    const since = isPaused ? this.#world.now() : null;
+    // First for the next service: if that fails, nothing has changed.
+    this.#world.pause?.write(since);
+    this.#pausedSince = since;
+    this.schedule();
+  }
+
+  /** False if it doesn't wait any more. */
+  moveToFront(id: RunId): boolean {
+    const row = this.#runs.get(id)?.row;
+    if (row?.state !== "waiting") return false;
+    const before = this.#in("waiting").map((run) => run.row.movedToFrontAt ?? 0);
+    // The last one moved is the first, also if two are moved in the same millisecond.
+    this.#change(row, { movedToFrontAt: Math.max(this.#world.now(), ...before.map((at) => at + 1)) });
+    this.schedule();
+    return true;
+  }
+
+  /**
+   * Asks its runner to end it. The turn is free once that has done so, as only then its memory is. A `hold` gives its
+   * turn back, and can't end the work. False if it is over already.
+   */
+  askToStop(id: RunId): boolean {
+    const run = this.#runs.get(id);
+    if (!run) return false;
+    run.stoppingSince ??= this.#world.now();
+    run.runner?.send({ type: "stop", id });
+    return true;
   }
 
   /** Saying it twice changes nothing. */
@@ -242,7 +290,7 @@ export class Turns {
             reservedAt: row.reservedAt,
           })),
         computer,
-        hold: this.#beginning ? "beginning" : null,
+        hold: this.#beginning ? "beginning" : this.#pausedSince !== null ? "paused" : null,
         places: picture?.places ?? null,
       },
       this.#world.config,
@@ -269,20 +317,24 @@ export class Turns {
 
   view(): QueueView {
     const places = new Map(this.#decision?.waiting.map((waiting) => [waiting.run, waiting]));
-    const waiting = this.#in("waiting").map(({ row, runner }) => {
+    const waiting = this.#in("waiting").map(({ row, runner, stoppingSince }) => {
       const { place, reasons, expectedStart } = (runner && places.get(row.id)) || { place: null, reasons: [], expectedStart: null };
-      return { ...viewOf(row), place, reasons, expectedStart };
+      return { ...viewOf(row), stoppingSince, place, reasons, expectedStart };
     });
     return {
       now: this.#world.now(),
       beginning: this.#beginning,
+      pausedSince: this.#pausedSince,
       running: this.#in("running")
-        .map(({ row, use }) => ({
+        .map(({ row, use, measuredAt, stoppingSince }) => ({
           ...viewOf(row),
+          stoppingSince,
           startedAt: row.startedAt!,
           expectedEnd: expectedEnd({ startedAt: row.startedAt!, expected: expected(row) }, this.#world.now()),
           processors: use?.processors ?? null,
           memoryGiB: use?.memoryGiB ?? null,
+          measuredAt,
+          peakMemoryGiB: row.peakMemoryGiB,
         }))
         .sort((a, b) => a.startedAt - b.startedAt || a.id - b.id),
       waiting: waiting.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || a.id - b.id),
@@ -305,7 +357,7 @@ export class Turns {
   }
 
   #keep(row: RunRow): Current {
-    const run: Current = { row, runner: null, use: null, told: "" };
+    const run: Current = { row, runner: null, use: null, measuredAt: null, stoppingSince: null, told: "" };
     this.#runs.set(row.id, run);
     return run;
   }

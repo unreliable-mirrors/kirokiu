@@ -10,7 +10,16 @@ import { lives } from "../platform/process.ts";
 import type { RunId } from "../scheduler/types.ts";
 import * as files from "./files.ts";
 import type { ServiceInfo } from "./files.ts";
-import { paths, type OneRun, type QueueView, type RunAnswer, type ServiceStatus, type Welcome } from "./protocol.ts";
+import {
+  paths,
+  type OneRun,
+  type QueueView,
+  type RunAnswer,
+  type ServiceStatus,
+  type TicketAnswer,
+  type TicketUse,
+  type Welcome,
+} from "./protocol.ts";
 import { ownHello } from "./version.ts";
 
 export interface ClientOptions {
@@ -143,6 +152,15 @@ export class Service {
   /** Null if there never was such a run. */
   async run(id: RunId): Promise<OneRun | null> {
     return ((await this.#ask("GET", `${paths.run}?id=${id}`)) as RunAnswer).run;
+  }
+
+  /** Lets one browser in, once and soon. See `pages.ts`. */
+  async ticket(): Promise<string> {
+    return ((await this.#ask("POST", paths.ticket)) as TicketAnswer).ticket;
+  }
+
+  async isUsed(ticket: string): Promise<boolean> {
+    return ((await this.#ask("GET", `${paths.ticket}?ticket=${ticket}`)) as TicketUse).isUsed;
   }
 
   /** Asks it to end. It is gone a moment later. */

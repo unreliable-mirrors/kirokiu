@@ -13,7 +13,7 @@ import { measureCaller } from "./measure-caller.ts";
 import { projectOf } from "./project.ts";
 import { requesterOf } from "./requester.ts";
 import { atMost, isFree, say, stoppedMs } from "./run.ts";
-import { Stop } from "./stop.ts";
+import { Stop, stoppedByPerson } from "./stop.ts";
 import { makeWaitingLines } from "./waiting.ts";
 
 export interface HoldOrder {
@@ -44,6 +44,7 @@ export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
   }
 
   const home = kirokiuHome();
+  let isGranted = false;
   const turn = new Turn(
     {
       ...projectOf(process.cwd()),
@@ -56,13 +57,25 @@ export async function hold({ name, kind, pid }: HoldOrder): Promise<number> {
       work: null,
       hold: true,
     },
-    { home, onWaiting: makeWaitingLines(say) },
+    {
+      home,
+      onWaiting: makeWaitingLines(say),
+      onStop: () =>
+        stoppedByPerson(
+          stop,
+          say,
+          isGranted
+            ? "a person took this turn back on the dashboard. What goes on now does so outside the queue: stop it"
+            : "a person took this place in the queue away on the dashboard. There is no turn",
+        ),
+    },
   );
 
   // If both are there, nobody is left who could use the turn.
   const early = await Promise.race([over, turn.granted.then(() => null)]);
   const id = early === null ? await turn.granted : null;
-  if (id === null || !grant(String(id))) {
+  isGranted = id !== null && grant(String(id));
+  if (!isGranted) {
     await atMost(stoppedMs, turn.end({ result: "stopped", exitCode: null }));
     if (early === "let go") say("its input closed before it had a turn, so it gave up its place");
     return stop.exitCode ?? exitCodes.failed;

@@ -1,6 +1,6 @@
 // The files in kirokiu's folder through which commands and the service find each other.
 
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makePrivateFolder } from "../platform/private-folder.ts";
 import { lives, type ProcessId } from "../platform/process.ts";
@@ -24,6 +24,9 @@ export const databaseFile = (home: string) => join(home, "kirokiu.db");
 export const logsFolder = (home: string) => join(home, "logs");
 export const runLogFile = (home: string, run: RunId) => join(logsFolder(home), `${run}.log`);
 export const serviceLogFile = (home: string) => join(home, "service.log");
+/** What `kirokiu open` lets the browser open. */
+export const openFile = (home: string) => join(home, "open.html");
+const pauseFile = (home: string) => join(home, "paused");
 const infoFile = (home: string) => join(home, "service.json");
 const errorFile = (home: string) => join(home, "service-error.json");
 
@@ -47,6 +50,15 @@ export function readLiveService(home: string): ServiceInfo | null {
 
 export const writeServiceInfo = (home: string, info: ServiceInfo) => write(infoFile(home), info);
 export const removeServiceInfo = (home: string) => rmSync(infoFile(home), { force: true });
+
+/** Since when the queue is paused, or null. A file of its own, so that whoever finds the queue stopped can see why. */
+export const readPause = (home: string): number | null =>
+  statSync(pauseFile(home), { throwIfNoEntry: false })?.mtimeMs ?? null;
+
+export function writePause(home: string, since: number | null): void {
+  if (since === null) return rmSync(pauseFile(home), { force: true });
+  writeFileSync(pauseFile(home), "A person paused the queue on the dashboard: kirokiu open\n", { mode: 0o600 });
+}
 
 export function readStartError(home: string): StartError | null {
   const error = read(errorFile(home));

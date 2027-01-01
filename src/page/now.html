@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>kirokiu</title>
+    <link rel="icon" href="/page/icon.svg" />
+    <link rel="stylesheet" href="/page/page.css" />
+    <script type="module" src="/page/now.ts"></script>
+  </head>
+  <body>
+    <header class="top">
+      <p class="brand"><img src="/page/icon.svg" alt="" width="28" height="28" />kirokiu</p>
+      <p class="link" id="link" data-state="connecting"><span class="dot"></span><span id="link-text">Connecting</span></p>
+      <button type="button" id="pause" disabled>Pause the queue</button>
+    </header>
+
+    <h1 id="statement">Connecting</h1>
+    <p id="next" class="next"></p>
+    <div id="notices" role="status"></div>
+
+    <main id="main" hidden>
+      <section class="computer" aria-label="The computer">
+        <article class="card" id="processors"></article>
+        <article class="card" id="memory"></article>
+      </section>
+      <section aria-labelledby="running-title">
+        <h2 id="running-title">Running <span class="count" id="running-count"></span></h2>
+        <ul class="runs" id="running"></ul>
+        <ul class="runs older" id="older"></ul>
+        <p class="nothing" id="running-none">Nothing runs.</p>
+      </section>
+      <section aria-labelledby="waiting-title">
+        <h2 id="waiting-title">Waiting <span class="count" id="waiting-count"></span></h2>
+        <ol class="runs waiting" id="waiting"></ol>
+        <p class="nothing" id="waiting-none">Nothing waits.</p>
+        <p class="nothing" id="waiting-more" hidden></p>
+      </section>
+    </main>
+
+    <dialog id="output" class="sheet" aria-labelledby="output-title"></dialog>
+    <dialog id="confirm" class="confirm" aria-labelledby="confirm-title"></dialog>
+    <div id="toast" role="status" popover="manual"></div>
+    <noscript>The dashboard needs JavaScript.</noscript>
+  </body>
+</html>

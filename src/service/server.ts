@@ -16,8 +16,12 @@ import {
   type RunnerMessage,
   type ServiceMessage,
   type ServiceStatus,
+  type TicketAnswer,
+  type TicketUse,
   type Welcome,
 } from "./protocol.ts";
+import type { PageSocket } from "./page-socket.ts";
+import type { Pages } from "./pages.ts";
 import type { Runner, Turns } from "./turns.ts";
 
 /** The only address: nothing outside this computer can reach it. */
@@ -28,6 +32,7 @@ export interface Desk {
   port: number;
   token: string;
   turns: Turns;
+  pages: Pages;
   log: Log;
   status(): ServiceStatus;
   welcome(hello: Hello): Welcome;
@@ -38,6 +43,8 @@ export interface Desk {
 interface Connection {
   runner: Runner | null;
   run: RunId | null;
+  /** It is one of the dashboard, and not of a runner. */
+  page: PageSocket | null;
 }
 
 export interface OpenServer {
@@ -60,11 +67,15 @@ export function openServer(desk: Desk): OpenServer {
     },
     websocket: {
       maxPayloadLength: maxMessageBytes,
-      open: (socket) => void sockets.add(socket),
+      open(socket) {
+        sockets.add(socket);
+        if (socket.data.page) desk.pages.opened(socket.data.page, socket);
+      },
       message: (socket, text) => receive(desk, socket, text),
       close(socket) {
         sockets.delete(socket);
-        const { runner, run } = socket.data;
+        const { runner, run, page } = socket.data;
+        if (page) desk.pages.closed(page);
         if (!runner || run === null) return;
         guard(desk.log, () => desk.turns.disconnected(runner, run));
         // A process that ends closes its connections a little before it is gone.
@@ -82,15 +93,14 @@ export function openServer(desk: Desk): OpenServer {
   };
 }
 
-/** Why this request isn't answered, or null. In this order, so that a website learns nothing about the token. */
-function refusal(desk: Desk, request: Request): Response | null {
+/** Why nobody there is answered, or null. This comes before the token, so that a website learns nothing about it. */
+function wrongPlace(desk: Desk, request: Request): Response | null {
   const host = `${address}:${desk.port}`;
   // A website whose name was made to lead to this computer still sends its own name.
   if (request.headers.get("host") !== host) return new Response("Wrong host\n", { status: 403 });
   // Commands send no origin. Browsers do when another website is behind it.
   const origin = request.headers.get("origin");
   if (origin !== null && origin !== `http://${host}`) return new Response("Wrong origin\n", { status: 403 });
-  if (!isToken(request.headers.get("authorization"), desk.token)) return new Response("Wrong token\n", { status: 401 });
   return null;
 }
 
@@ -101,8 +111,12 @@ function isToken(authorization: string | null, token: string): boolean {
 }
 
 async function answer(desk: Desk, request: Request, server: Server<Connection>): Promise<Response | undefined> {
-  const refused = refusal(desk, request);
+  const refused = wrongPlace(desk, request);
   if (refused) return refused;
+  const upgrade = (page: PageSocket | null) => server.upgrade(request, { data: { runner: null, run: null, page } });
+  const forPage = desk.pages.answer(request, upgrade);
+  if (forPage !== null) return forPage;
+  if (!isToken(request.headers.get("authorization"), desk.token)) return new Response("Wrong token\n", { status: 401 });
 
   const { pathname, searchParams } = new URL(request.url);
   switch (`${request.method} ${pathname}`) {
@@ -122,11 +136,15 @@ async function answer(desk: Desk, request: Request, server: Server<Connection>):
       if (welcome.answer === "restarting") desk.end("there is a newer version");
       return Response.json(welcome);
     }
+    case `POST ${paths.ticket}`:
+      return Response.json({ ticket: desk.pages.makeTicket() } satisfies TicketAnswer);
+    case `GET ${paths.ticket}`:
+      return Response.json({ isUsed: desk.pages.isUsed(searchParams.get("ticket") ?? "") } satisfies TicketUse);
     case `POST ${paths.stop}`:
       desk.end("somebody stopped it");
       return Response.json({});
     case `GET ${paths.runner}`:
-      if (server.upgrade(request, { data: { runner: null, run: null } })) return undefined;
+      if (upgrade(null)) return undefined;
       return new Response("Only for a WebSocket\n", { status: 426 });
     default:
       return new Response("There is nothing here\n", { status: 404 });
@@ -134,6 +152,13 @@ async function answer(desk: Desk, request: Request, server: Server<Connection>):
 }
 
 function receive(desk: Desk, socket: ServerWebSocket<Connection>, text: string | Buffer): void {
+  const { page } = socket.data;
+  if (page) {
+    let isUnderstood = false;
+    guard(desk.log, () => (isUnderstood = typeof text === "string" && page.hear(text)));
+    if (!isUnderstood) socket.close(closeCodes.badMessage, "Not understood");
+    return;
+  }
   const message = typeof text === "string" ? readRunnerMessage(text) : null;
   if (message === "unknown") return;
   if (!message || (message.type !== "ask" && socket.data.run === null)) {

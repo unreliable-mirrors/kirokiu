@@ -4,7 +4,7 @@ One queue for all the heavy work that coding agents start on a computer.
 
 Several agents in several projects each run their test suites, and together they use up the processor and the memory: tests pass their time limits, and agents get stuck. With kirokiu every heavy command asks for a turn. Kirokiu learns what each one costs, runs as many at once as really fit, and shows it all on a local dashboard.
 
-**Status: the queue works, and there is no dashboard yet.** `kirokiu run` and `hold` wait for their turn, `queue`, `tail` and `wait` look at what goes on, and `stats` shows what each sort of run costs, which kirokiu learns by itself. `setup` prepares a computer, and `doctor` says what is wrong. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. `kirokiu open` says that it doesn't exist yet, and fails. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
+**Status: the queue and the dashboard work, and the dashboard has no history yet.** `kirokiu run` and `hold` wait for their turn, `queue`, `tail` and `wait` look at what goes on, and `stats` shows what each sort of run costs, which kirokiu learns by itself. `open` shows it all in the browser. `setup` prepares a computer, and `doctor` says what is wrong. `kirokiu sop`, `kirokiu service`, `--version` and the help work too. The design is in [kirokiu-docs](https://github.com/unreliable-mirrors/kirokiu-docs), and the work is in the [issues](https://github.com/unreliable-mirrors/kirokiu/issues).
 
 ```sh
 bun install -g github:unreliable-mirrors/kirokiu    # needs Bun 1.5 or newer
@@ -17,9 +17,8 @@ kirokiu queue                        # who runs, who waits, and why
 kirokiu tail 42                      # follows the output of any run
 kirokiu wait 42                      # ends when it does, with its exit code
 kirokiu stats                        # what each sort of run costs
+kirokiu open                         # the dashboard
 ```
-
-What it will do besides: `kirokiu open` for the dashboard.
 
 - **For Windows, macOS and Linux,** on [Bun](https://bun.sh).
 - **Everything stays on your computer.** No account, no telemetry.
@@ -84,6 +83,7 @@ On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu
 {
   "now": 1767261900000,
   "beginning": false,
+  "pausedSince": null,
   "running": [
     {
       "id": 41, "name": "test", "project": "a-game", "folder": "/home/me/a-game", "branch": "main",
@@ -115,6 +115,7 @@ On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu
 
 - **Times** are milliseconds since 1970, and `ms` is a duration.
 - **`beginning`:** the service has just started. Nobody new goes for a few seconds.
+- **`pausedSince`:** since when a person has [paused the queue](#the-dashboard), or null.
 - **`kind`** is `ordinary`, `long` or `alone`. A `hold` has no `command`, as kirokiu doesn't know what its caller does.
 - **`processors` and `memoryGiB` of a run** are what it uses now, and null until that is measured. In `expected` they are what is kept for it.
 - **`place`** is null while a run finds its way back after a restart of the service, and `expectedStart` while it isn't known.
@@ -126,6 +127,18 @@ On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu
 `kirokiu wait <id>` ends when the run does, or at once if it has ended, **with its exit code.** One that was stopped has 128 and the number of the signal. Its own are 66 (no such run), 69 (the service can't be asked) and 75 (the run ended without an exit code: it gave up waiting, or it was ended by force). With these it also says so on the error output, as a command may end with the same numbers.
 
 A restart of the service disturbs neither of them.
+
+## The dashboard
+`kirokiu open` shows in the browser what the computer does, what runs and what waits, live. A click on a name shows the output of that run as it comes. It marks a run that has printed nothing and used no processor for 10 minutes, one that takes more than twice the expected time, and one that took more memory than expected. Without a connection it says so, and since when what it shows is old.
+
+**It is for a person, who can do there what no command does:**
+
+- **Stop a run.** It asks first, with the name. The command is ended, with all that it started. Its caller gets the exit code 143, and reads that a person stopped it.
+- **Take back the turn of a `hold`.** Kirokiu can't end the work of that script, and the page says so: the next ones start, and the script goes on beside them until you end it. `kirokiu hold` ends with 143, and says it on the error output, but most scripts won't look.
+- **Move a run to the front.** It goes next, as soon as there is room.
+- **Pause the queue.** What runs goes on, and nothing new starts until you let it go on, also after a restart of the service or the computer. `kirokiu queue` says it too.
+
+**Who gets in:** the browser that `kirokiu open` opens, until the service ends. Then call it again, and pages that are still open go on by themselves. `kirokiu open --link` only prints a link, for another browser. A link works once, for 2 minutes. No other website can read the dashboard or do anything there, and nothing of it comes from the internet. But every program that runs as you can do what you can, and so get in too.
 
 ## A turn for a script
 `kirokiu hold [--long | --alone] [--pid PID] <name>` is for a script that does its work itself. It prints `granted <id>` once it has the turn, and nothing else. What it says while it waits is on the error output.

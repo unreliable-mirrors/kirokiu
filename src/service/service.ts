@@ -12,6 +12,7 @@ import { refreshCopies } from "../setup/copies.ts";
 import { Bridge, usualBridge, type BridgeSettings } from "./bridge.ts";
 import { answers } from "./client.ts";
 import { learnedCosts } from "./costs.ts";
+import { Dashboard } from "./dashboard.ts";
 import { Store } from "./database.ts";
 import * as files from "./files.ts";
 import { takeLock } from "./lock.ts";
@@ -66,16 +67,20 @@ export async function runService(home: string, log: Log, surroundings = usual): 
     lives,
     endLeftovers: (run) => endLeftovers(run, home),
     bridge: older && new Bridge(older, { now: Date.now, lives, isGone, log }),
+    pause: { read: () => files.readPause(home), write: (since) => files.writePause(home, since) },
     log,
   });
 
   const ended = Promise.withResolvers<string>();
   const startedAt = Date.now();
   const token = randomBytes(32).toString("hex");
+  const { port } = config;
+  const dashboard = new Dashboard({ port, token, config, store, turns, logs, version: ownHello.version, now: Date.now, log });
   const server = await openOnPort({
-    port: config.port,
+    port,
     token,
     turns,
+    pages: dashboard.pages,
     log,
     status: () => ({
       pid: process.pid,
@@ -105,7 +110,7 @@ export async function runService(home: string, log: Log, surroundings = usual): 
   const tick = setInterval(() => {
     guard(log, () => turns.check());
     guard(log, () => turns.schedule());
-    guard(log, record);
+    guard(log, () => dashboard.tick(record()));
     guard(log, clean);
   }, tickMs);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => ended.resolve(signal));
