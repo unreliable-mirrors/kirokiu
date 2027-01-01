@@ -273,7 +273,7 @@ export function callsIn(text: string, shell: Shell, folder: string): Call[] {
     if (/^(cd|chdir|pushd|sl|set-location|push-location)$/.test(program)) {
       const to = words.slice(1).find((word) => !/^-|^\/d$/i.test(word));
       // With a variable in it nobody knows where it leads. Most often it is the folder of the repo.
-      if (to && !/[$~`]/.test(to)) folder = resolve(folder, onThisSystem(to));
+      if (to && !/^~|[$`]/.test(to)) folder = resolve(folder, onThisSystem(to));
       return;
     }
     // Everything behind it has its turn.

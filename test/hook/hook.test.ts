@@ -146,6 +146,16 @@ describe("which kirokiu.json counts", () => {
     expect(better("cargo test", "bash", join(repo, "worktree"))).not.toBeNull();
   });
 
+  // Windows shortens names so: `LONGNA~1`.
+  test("a ~ inside of a name is nothing special, and where ~ or a variable leads isn't known", () => {
+    write("short~1/kirokiu.json", '{ "heavy": ["bun test"] }');
+    expect(better("cd short~1 && bun test", "bash", folder)).not.toBeNull();
+    for (const unknown of ["~", "~/repo", "$REPO", "$(git rev-parse --show-toplevel)"]) {
+      expect(better(`cd ${unknown} && bun test`, "bash", folder)).toBeNull();
+      expect(better(`cd ${unknown} && bun test`)).not.toBeNull();
+    }
+  });
+
   test.if(process.platform === "win32")("Git Bash's way to write a drive is understood", () => {
     const path = repo.replace(/^(\w):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/");
     expect(better(`cd "${path}" && bun test`, "bash", folder)).not.toBeNull();
