@@ -130,6 +130,8 @@ export class World {
 
   async [Symbol.asyncDispose](): Promise<void> {
     if (!open.delete(this)) return;
+    // A service that isn't in service.json ends by this. See `fast.ts`.
+    rmSync(join(this.home, "config.json"), { force: true });
     for (const child of this.#processes) child.kill("SIGKILL");
     await Promise.all(this.#processes.map(({ exited }) => exited));
     // One that somebody has just started could come later. While the lock is here it can't, and then its home is gone.

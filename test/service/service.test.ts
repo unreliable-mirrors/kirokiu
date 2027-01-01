@@ -285,6 +285,7 @@ describe.concurrent("the service", () => {
     const second = world.runner(["second"], { folder: older });
     const firstId = await Promise.any([first.hears("granted"), second.hears("granted")]);
     const old = await world.found();
+    for (const runner of [first, second]) expect(await runner.hears("connected")).toBe(old.pid);
     expect((await old.status()).version).toBe(version);
 
     const from = [first, second].map(({ heard }) => heard.length);
