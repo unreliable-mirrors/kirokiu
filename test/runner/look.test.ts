@@ -1,7 +1,7 @@
 // `kirokiu queue`, `tail` and `wait` with real processes. Each test has its own home folder and service.
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runLogFile } from "../../src/service/files.ts";
 import { codeOf } from "../../src/commands/wait.ts";
@@ -146,10 +146,12 @@ describe.concurrent("kirokiu tail", () => {
     await using world = await World.open();
     await world.readyService();
     world.spawn(run("x", ...child("lines", "120")));
-    await until("the lines", () => world.children().lines);
+    // Not only until they are printed: a busy runner may not have them in the log yet, and for `tail` they come later.
+    const log = runLogFile(world.home, 1);
+    await until("the lines in the log", () => existsSync(log) && readFileSync(log, "utf8").endsWith("line 120\n"));
     const [some, all] = [listen(world.spawn([...kirokiu, "tail", "1"])), listen(world.spawn([...kirokiu, "tail", "--all", "1"]))];
     const lines = (from: number) => Array.from({ length: 121 - from }, (_, i) => `line ${from + i}\n`).join("");
-    await until("both", () => some.heard.stdout !== "" && all.heard.stdout !== "");
+    await until("both", () => [some, all].every(({ heard }) => heard.stdout.endsWith("line 120\n")));
     await Bun.sleep(500);
     expect(some.heard).toEqual({ stdout: lines(71), stderr: "", exitCode: null });
     expect(all.heard.stdout).toBe(lines(1));
