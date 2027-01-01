@@ -72,7 +72,7 @@ export class World {
     if ("bridge" in config) throw new Error("Use world.bridge(): with this a real service would use the real older queue");
     const world = new World();
     makeHome(world.home);
-    writeFileSync(join(world.home, "config.json"), JSON.stringify({ port: await freePort(), ...config }));
+    writeFileSync(join(world.home, "config.json"), JSON.stringify({ port: await freePort(), keepAwake: false, ...config }));
     open.add(world);
     return world;
   }
