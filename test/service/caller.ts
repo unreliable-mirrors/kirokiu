@@ -1,8 +1,9 @@
 // Starts `shown.ts` as a command starts the service, and lives on: `bun caller.ts <home> <job>`. On Windows it can be
 // in a job that ends everything in it: `closed` lets nobody out, `open` does, and `runner` is closed but opens for
-// the start, as a runner does with its own.
+// the start, as a runner does with its own. It has the lower priority of a command in a run.
 
 import { dlopen, ptr } from "bun:ffi";
+import { setPriority } from "node:os";
 import { join } from "node:path";
 import { startDetached } from "../../src/platform/detached.ts";
 
@@ -10,6 +11,7 @@ const [home = "", job = "none"] = process.argv.slice(2);
 const endsAll = 0x2000;
 const allowsBreakaway = 0x800;
 
+setPriority(10);
 const start = () => startDetached({ script: join(import.meta.dir, "shown.ts"), args: [home], folder: home });
 
 if (job === "none") {

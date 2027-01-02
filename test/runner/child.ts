@@ -2,7 +2,9 @@
 // home folder, and never live longer than 40 s.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { getPriority } from "node:os";
 import { join } from "node:path";
+import { startDetached } from "../../src/platform/detached.ts";
 import { lives, startOf, thisProcess } from "../../src/platform/process.ts";
 import { childrenFolder } from "./children.ts";
 
@@ -68,6 +70,18 @@ switch (what) {
   case "show":
     writeAll(1, Buffer.from(JSON.stringify({ args: words, folder: process.cwd(), env: process.env, input: await Bun.stdin.text() })));
     break;
+
+  // `priority [exit code]`
+  case "priority":
+    writeAll(1, Buffer.from(String(getPriority())));
+    process.exit(Number(words[0] ?? 0));
+
+  // Starts the service of a test, as a command does that finds none.
+  case "service": {
+    const home = process.env.KIROKIU_HOME!;
+    await startDetached({ script: join(import.meta.dir, "../service/fast.ts"), args: [home], folder: home });
+    break;
+  }
 
   // All bytes, which aren't UTF-8, and no end of line. Something else goes to the other output.
   case "bytes":

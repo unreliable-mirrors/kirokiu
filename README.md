@@ -61,6 +61,16 @@ Then delete the folder `~/.kirokiu/`. It has the history, the logs, and the copi
 - **It ends with the command's exit code.** Kirokiu's own are 64 (wrong usage), 69 (no service can be started, and nothing was run), 71 (the system refused what is needed to end a command safely), 126 (the command can't be started) and 127 (there is no such command). One that was stopped ends with 128 and the number of the signal, such as 130 for Ctrl+C.
 - **Stopping it ends everything that the command started,** and so does the end of the command. Nothing stays behind in the background.
 - **Inside another run** (`KIROKIU_RUN` is set) **and on CI** (`CI` is set, and isn't `false` or `0`) it runs the command at once, without the service and without a log of its own.
+- **It gives way to your own programs:** the command and all that it starts run a little below normal priority. With processors to spare that changes nothing. One that has a lower priority already keeps it. Kirokiu itself stays at the normal one.
+
+## Giving way
+When runs want every processor, the system serves the programs with a normal priority first, such as your editor and browser. Nothing has to be set for it.
+
+- **Windows:** the command has the priority "below normal".
+- **macOS and Linux:** it has a `nice` of 10. On Linux its whole session gets that too (`/proc/<id>/autogroup`), as most systems divide the processors among sessions first. What the command starts in yet another session has only the `nice`. And where cgroups divide the processors, as in containers and on some desktops, `nice` doesn't reach past its own group.
+- **If it can't be set,** as on a computer without `nice`, the run goes on as if nothing were.
+- **A `hold` changes no priority,** as its caller isn't kirokiu's.
+- **A service that was started from inside a run** goes back to the normal priority on Windows. On macOS and Linux only root may do that, so there it stays lower, and `service.log` and `kirokiu doctor` say so. `kirokiu service stop`, and the next command outside of a run starts a normal one.
 
 ## Staying awake
 While something runs, the service asks the system not to go to sleep by itself, and takes that back within about 2 seconds after the last run ends. A `hold` that has its turn counts too, and what only waits doesn't. The screen may go off, and who closes the lid or chooses to sleep still gets that.
@@ -243,7 +253,7 @@ Failed runs count for memory and processors, and runs that were stopped only for
 - **The others count** for memory and processors, and for the time with what three out of four of the last 10 stayed under. That time isn't used for a run with `--work`.
 - **A sort that is only ever held** is never expected to need less than 4 processors, 6 GiB and 10 minutes.
 
-A run that goes on using more than 1.5 times the processors expected of it, or any more memory, counts for what it uses. So others wait until there is room, and nothing that runs is stopped or slowed down.
+A run that goes on using more than 1.5 times the processors expected of it, or any more memory, counts for what it uses. So others wait until there is room, and nothing that runs is stopped or slowed down for it.
 
 On Windows the peak is exact; on macOS and Linux one that lasts less than 2 seconds may be missed. Measuring takes less than 1% of one processor.
 

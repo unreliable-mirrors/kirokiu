@@ -7,6 +7,7 @@ import { KirokiuError } from "../errors.ts";
 import { endLeftovers } from "../platform/leftovers.ts";
 import { freeMemoryGiB } from "../platform/memory.ts";
 import { readPower, type Power } from "../platform/power.ts";
+import { priorityOf } from "../platform/priority.ts";
 import { isGone, lives, thisProcess } from "../platform/process.ts";
 import type { Computer } from "../scheduler/types.ts";
 import { refreshCopies } from "../setup/copies.ts";
@@ -97,6 +98,9 @@ export async function runService(home: string, log: Log, surroundings = usual): 
   files.writeServiceInfo(home, { ...thisProcess(), port: config.port, version: ownHello.version, token });
   files.removeStartError(home);
   log(`Started: version ${ownHello.version}, port ${config.port}`);
+  if ((priorityOf(process.pid) ?? 0) > 0) {
+    log("It has a lower priority than ordinary programs, as a program with a lower one started it, such as a run. Only an administrator could change that");
+  }
 
   let cleanedAt = 0;
   const clean = () => {

@@ -3,6 +3,7 @@
 // UNTIMELY is `killed <children...>`: once these are there, and before the watchdog is told of the command. With
 // `alone` in front, no watchdog was ever there. Or `refused` and `failed`: no watchdog can be started, and the
 // file `started` in the home folder says if the command was, as it may be ended too soon to say so itself.
+// With `no-nice` the computer has no `nice`.
 
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,8 @@ const [what, ...children] = isAlone ? words.slice(1) : words;
 
 if (process.argv[2] === "run" && process.argv[3] === "x") {
   const { spawn, spawnSync } = Bun;
-  const all = Bun as { spawn: unknown; spawnSync: unknown };
+  const all = Bun as { spawn: unknown; spawnSync: unknown; which: unknown };
+  if (what === "no-nice") all.which = () => null;
   all.spawnSync = (...order: Parameters<typeof spawnSync>) => {
     if (what === "refused") throw new Error("There is no room for one more process");
     if (what === "failed") return { success: false };

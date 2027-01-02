@@ -9,6 +9,7 @@ import { defaultConfig, loadConfig } from "../config.ts";
 import { findProjectFile, parseProject } from "../hook/kirokiu-hook.ts";
 import { whyNotAwake } from "../platform/awake.ts";
 import { endsRequestsOnBattery } from "../platform/power.ts";
+import { priorityOf } from "../platform/priority.ts";
 import { isOpenToOthers } from "../platform/rights.ts";
 import { otherOlderFolder } from "../service/bridge.ts";
 import { findService } from "../service/client.ts";
@@ -117,6 +118,9 @@ async function service(places: Places): Promise<Finding[]> {
     }
     findings.push(right(`The service runs: version ${status.version}, process ${running.pid}, port ${running.port}`));
     if (running.port !== port) findings.push(note(`config.json says port ${port} by now`, "kirokiu service stop, and the next command starts it there"));
+    if ((priorityOf(running.pid) ?? 0) > 0) {
+      findings.push(note("The service has a lower priority than ordinary programs, as a run or something like it has started it. It may answer late while the computer is busy", "kirokiu service stop, and then kirokiu queue outside of any run"));
+    }
     return findings;
   }
   const error = readStartError(places.home);

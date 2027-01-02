@@ -7,6 +7,7 @@ import { exitCodes, KirokiuError } from "../errors.ts";
 import { aloneFlags } from "./detached.ts";
 import { endLeftovers } from "./leftovers.ts";
 import { makePipe } from "./posix.ts";
+import { lowerSession, throughNice } from "./priority.ts";
 import { ProcessMeter } from "./process-meter.ts";
 import { refused, type Program } from "./program.ts";
 import { graceMs, type Chunks, type Start, type Started, type Tree } from "./tree.ts";
@@ -51,6 +52,7 @@ export class TreeOnPosix implements Tree {
       closeSync(leash);
       throw noWatchdog();
     }
+    lowerSession(command);
     this.#group = command.pid;
     this.#leash = leash;
     this.#endedSeconds = () => {
@@ -133,7 +135,10 @@ function startCommand({ program, env, output }: Start) {
 
 type Options = Omit<Bun.Spawn.SpawnOptions<"inherit", number | "inherit", number | "inherit">, "argv0">;
 
-function spawn({ path, words }: Program, options: Options) {
+function spawn(program: Program, options: Options) {
+  const lowered = throughNice(program, options.env?.PATH);
+  if (lowered) return Bun.spawn(lowered, options);
+  const { path, words } = program;
   try {
     return Bun.spawn(words, { ...options, argv0: path });
   } catch (error) {

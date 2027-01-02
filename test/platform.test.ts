@@ -7,6 +7,7 @@ import { endLeftovers } from "../src/platform/leftovers.ts";
 import { makeTree } from "../src/platform/make-tree.ts";
 import { freeMemoryGiB } from "../src/platform/memory.ts";
 import { closeOnWindows } from "../src/platform/private-folder.ts";
+import { priorityOf } from "../src/platform/priority.ts";
 import { findProgram } from "../src/platform/program.ts";
 import { lives, startOf, thisProcess, type ProcessId } from "../src/platform/process.ts";
 import { until, World } from "./service/world.ts";
@@ -136,6 +137,8 @@ describe.concurrent("a detached program", () => {
       await caller.exited;
       await Bun.sleep(300);
       expect(lives(shown)).toBe(true);
+      // Whoever may go back to the ordinary priority does.
+      expect(priorityOf(shown.pid)).toBe(onWindows || process.getuid!() === 0 ? 0 : 10);
     } finally {
       if (lives(shown)) process.kill(shown.pid, "SIGKILL");
       await until("its end", () => !lives(shown));
@@ -164,7 +167,7 @@ describe.concurrent("a detached program", () => {
 
   const kill = (pid: number) => process.kill(pid, "SIGKILL");
 
-  test("outlives its caller's whole tree, and gets nothing of the caller's environment", async () => {
+  test("outlives its caller's whole tree, and gets nothing of its environment, nor of its priority where the system allows that", async () => {
     await outlives("none", endTree);
   }, 40_000);
 
