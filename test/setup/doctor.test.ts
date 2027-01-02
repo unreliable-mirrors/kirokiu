@@ -48,13 +48,34 @@ test("where all is well it finds nothing wrong, changes nothing and ends with 0"
   expect(computer.all()).toEqual(all);
 }, 30_000);
 
-test("on a computer without setup it names the import and the hook, makes nothing and ends with 1", () => {
+test("it says which projects kirokiu is for, and whether this one takes part", async () => {
+  const { computer, repo } = await healthy();
+  using _ = computer;
+  const other = join(computer.root, "other");
+  mkdirSync(join(other, ".git"), { recursive: true });
+  const said = async (folder: string) => (await examine(computer.places, folder, { ...process.env, CI: "true" })).map(({ what }) => what).join("\n");
+  const [here, there, above] = await Promise.all([said(repo), said(other), said(computer.root)]);
+  expect(here).toContain("Agents get the rules only in projects with a kirokiu.json.");
+  expect(here).toContain("An agent that starts here gets the rules from the hook");
+  expect(here).toContain(`This project takes part, by ${join(repo, "kirokiu.json")}: 1 heavy command`);
+  expect(there).toContain("This project doesn't take part, as it has no kirokiu.json. Agents don't get the rules here");
+  expect(there).not.toContain("starts here");
+  expect(above).toContain(`projects in it take part: ${repo}`);
+
+  computer.setupForAll();
+  const [hereToo, thereToo] = await Promise.all([said(repo), said(other)]);
+  expect(hereToo).toContain("Agents get the rules in every project");
+  expect(hereToo).toContain("This project takes part");
+  expect(thereToo).toContain("but agents get the rules, as in every project");
+}, 30_000);
+
+test("on a computer without setup it names the rules and the hook, makes nothing and ends with 1", () => {
   using computer = new Computer();
   const { exitCode, stdout } = computer.kirokiu(["doctor"]);
   expect(exitCode).toBe(1);
   expect(stdout).toContain("WRONG  ");
-  expect(stdout).toContain("doesn't import the rules");
-  expect(stdout).toContain("has no hook of kirokiu");
+  expect(stdout).toContain("for SessionStart and SubagentStart, so agents don't get the rules");
+  expect(stdout).toContain("for PreToolUse, so nothing stops a heavy command");
   expect(stdout).toContain("What to do: Ask the user to call kirokiu setup in a terminal");
   expect(computer.all()).toEqual({});
 }, 30_000);
@@ -118,7 +139,7 @@ test("config.json and kirokiu.json with mistakes, and a list with a script that 
   expect(wrongIn(await look()).map(({ what }) => what).join()).toContain('"prot" is not a setting');
 }, 30_000);
 
-test("what is wrong with the import and the hook", async () => {
+test("what is wrong with the rules and the hook", async () => {
   const { computer, look } = await healthy();
   using _ = computer;
   const { home } = computer.places;
@@ -143,6 +164,17 @@ test("what is wrong with the import and the hook", async () => {
   expect(await after(rewrite((all) => (hookIn(all).hooks[0].command = "/old/bun")))).toContain("isn't the one of this kirokiu");
   expect(await after(rewrite((all) => (all.disableAllHooks = true)))).toContain('"disableAllHooks"');
   expect(await after(() => computer.write(computer.settings, "{"))).toContain("isn't valid JSON");
+  expect(await after(rewrite((all) => delete all.hooks.SubagentStart))).toContain("for SubagentStart, so agents don't get the rules");
+  expect(await after(rewrite((all) => (all.hooks.SessionStart[0].hooks[0].command = "/old/bun")))).toContain("isn't the one of this kirokiu");
+  expect(wrongIn(await look())).toEqual([]);
+  // Who chose all projects is told how to keep that.
+  computer.setupForAll();
+  rmSync(join(home, "kirokiu-rules.md"));
+  expect(only(await look())).toContain("call kirokiu setup --all-projects in a terminal");
+  computer.setupForAll();
+  computer.write(computer.settings, settings);
+  expect(only(await look())).toContain("Agents get the rules twice");
+  computer.setup();
   expect(wrongIn(await look())).toEqual([]);
   for (const matcher of ["^(Bash|PowerShell)$", "*", ".*", "PowerShell, Bash"]) {
     rewrite((all) => (hookIn(all).matcher = matcher))();

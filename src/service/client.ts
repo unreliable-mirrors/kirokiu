@@ -1,11 +1,13 @@
 // How commands reach the service. They find it or start it here, and ask it over HTTP. A runner gets its turn
 // through `turn.ts`, which is built on this.
 
+import { realpathSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { exitCodes, KirokiuError } from "../errors.ts";
 import { kirokiuHome } from "../home.ts";
 import { startDetached } from "../platform/detached.ts";
+import { endIfRight } from "../platform/end-process.ts";
 import { lives } from "../platform/process.ts";
 import type { RunId } from "../scheduler/types.ts";
 import * as files from "./files.ts";
@@ -37,6 +39,11 @@ export interface ClientOptions {
 }
 
 const usualWaitMs = 10_000;
+/** How long one question waits for its answer. */
+export const usualPatienceMs = 3_000;
+
+/** The service said nothing in time. It may be busy, or hang. */
+export class NoAnswer extends Error {}
 
 /** No service can be reached or started. A run must not go on without it. */
 export class NoService extends KirokiuError {
@@ -141,8 +148,8 @@ export class Service {
     return ((await this.#ask("POST", paths.hello, ownHello)) as Welcome).answer;
   }
 
-  async status(): Promise<ServiceStatus> {
-    return (await this.#ask("GET", paths.status)) as ServiceStatus;
+  async status(patienceMs?: number): Promise<ServiceStatus> {
+    return (await this.#ask("GET", paths.status, undefined, patienceMs)) as ServiceStatus;
   }
 
   async queue(): Promise<QueueView> {
@@ -164,8 +171,16 @@ export class Service {
   }
 
   /** Asks it to end. It is gone a moment later. */
-  async stop(): Promise<void> {
-    await this.#ask("POST", paths.stop);
+  async stop(patienceMs?: number): Promise<void> {
+    await this.#ask("POST", paths.stop, undefined, patienceMs);
+  }
+
+  /**
+   * Ends its process by force, if that really is the service of this home: it started when `service.json` says, and
+   * its command is that of a service. Returns whether it did. Only for a person who stops it, and never because it is slow.
+   */
+  endByForce(home: string): boolean {
+    return endIfRight(this.info, (words) => isServiceOf(home, words));
   }
 
   /** The connection of a runner. */
@@ -178,10 +193,10 @@ export class Service {
   }
 
   /** Not with `fetch`: where HTTP_PROXY is set, it would send the token to that proxy. */
-  #ask(method: "GET" | "POST", path: string, body?: object): Promise<unknown> {
+  #ask(method: "GET" | "POST", path: string, body?: object, patienceMs = usualPatienceMs): Promise<unknown> {
     const answer = Promise.withResolvers<unknown>();
     const asked = request(
-      { host: "127.0.0.1", port: this.info.port, method, path, headers: this.#headers(), agent: false, timeout: 3_000 },
+      { host: "127.0.0.1", port: this.info.port, method, path, headers: this.#headers(), agent: false },
       (response) => {
         const parts: Buffer[] = [];
         response.on("data", (part: Buffer) => parts.push(part));
@@ -197,9 +212,28 @@ export class Service {
         });
       },
     );
-    asked.on("timeout", () => asked.destroy(new Error("no answer for 3 seconds")));
+    // Counted in short steps, and not by the clock: on a busy computer this process may itself get no time for seconds,
+    // and would then give up before it reads an answer that is there already. Such a break counts as one step.
+    let steps = Math.ceil(patienceMs / stepMs);
+    const patience = setInterval(() => {
+      if (--steps <= 0) asked.destroy(new NoAnswer(`no answer for ${patienceMs / 1000} seconds`));
+    }, stepMs);
     asked.on("error", answer.reject);
     asked.end(body && JSON.stringify(body));
-    return answer.promise;
+    return answer.promise.finally(() => clearInterval(patience));
+  }
+}
+
+const stepMs = 100;
+
+/** Whether these are the words that `start` gives to a service of this home. */
+export function isServiceOf(home: string, words: readonly string[]): boolean {
+  const [script = "", itsHome = ""] = words.slice(-2);
+  if (!/[\\/]service[\\/]main\.ts$/.test(script)) return false;
+  try {
+    // The one who started it may have written the same folder in another way.
+    return realpathSync.native(itsHome) === realpathSync.native(home);
+  } catch {
+    return false;
   }
 }

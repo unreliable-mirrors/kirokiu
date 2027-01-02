@@ -41,12 +41,34 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: source/.bun-version
-      - name: Install from GitHub
+      - name: Install an older one from GitHub
         run: |
-          bun install -g "github:$GITHUB_REPOSITORY#$GITHUB_SHA"
+          bun install -g "github:$GITHUB_REPOSITORY#adc2290"
           bun pm bin -g >> "$GITHUB_PATH"
         env:
           # Only against GitHub's limit for requests without a name, which the runners share.
+          GITHUB_TOKEN: ${{ github.token }}
+      # As the README says it can be done at any time. `bun update -g` would take what the branch has by now.
+      - name: Update it to this commit while one runs and one waits
+        working-directory: ${{ runner.temp }}
+        run: |
+          unset CI
+          shows() { for i in {1..40}; do if kirokiu queue | grep -E "$1"; then return; fi; sleep 1; done; return 1; }
+          ends() { local code=0; wait "$1" || code=$?; test $code = "$2"; }
+          kirokiu run one --alone -- bun -e 'await Bun.sleep(20_000); process.exit(3)' & one=$!
+          shows '"one".* runs since'
+          kirokiu run two -- bun -e 'process.exit(4)' & two=$!
+          shows '"two".* waits'
+          before=$(kirokiu service status | grep -oE 'process [0-9]+')
+          bun install -g "github:$GITHUB_REPOSITORY#$GITHUB_SHA"
+          shows '"one".* runs since'
+          shows '"two".* waits'
+          kirokiu service status | tee status.txt
+          if grep -q "$before," status.txt; then exit 1; fi
+          ends $one 3
+          ends $two 4
+          kirokiu service stop
+        env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Call it by its name
         working-directory: ${{ runner.temp }}
@@ -62,7 +84,12 @@ jobs:
         run: |
           kirokiu setup --yes
           kirokiu doctor
+          test ! -e ~/.claude/CLAUDE.md
+          grep -q SubagentStart ~/.claude/settings.json
+          kirokiu setup --all-projects --yes
+          kirokiu doctor
           test "$(cat ~/.claude/CLAUDE.md)" = "@~/.kirokiu/kirokiu-rules.md"
+          if grep -q SubagentStart ~/.claude/settings.json; then exit 1; fi
           kirokiu setup --undo --yes
           test ! -e ~/.claude/CLAUDE.md
           test ! -e ~/.claude/settings.json
@@ -70,8 +97,15 @@ jobs:
       - name: Open the dashboard in the browser
         if: runner.os != 'Linux'
         working-directory: ${{ runner.temp }}
+        run: kirokiu open
+      - name: Remove it as the README says
+        working-directory: ${{ runner.temp }}
         run: |
-          kirokiu open
           kirokiu service stop
+          bun remove -g kirokiu
+          rm -r ~/.kirokiu
+          # The shell remembers where it was.
+          hash -r
+          ! command -v kirokiu
       - name: How long the hook takes
         run: bun source/scripts/hook-speed.ts

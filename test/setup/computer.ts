@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { planSetup, planUndo } from "../../src/setup/plan.ts";
+import { planSetup, planUndo, type Plan } from "../../src/setup/plan.ts";
 import { runPlan } from "../../src/setup/run-plan.ts";
 import { kirokiu } from "../service/world.ts";
 
@@ -31,16 +31,20 @@ export class Computer {
 
   /** Answers every question with yes, unless told otherwise. */
   setup(ask: (() => boolean) | null = () => true) {
-    return this.#run(false, ask);
+    return this.#run(planSetup(this.places), ask);
+  }
+
+  /** As `kirokiu setup --all-projects`. */
+  setupForAll(ask: (() => boolean) | null = () => true) {
+    return this.#run(planSetup(this.places, true), ask);
   }
 
   undo(ask: (() => boolean) | null = () => true) {
-    return this.#run(true, ask);
+    return this.#run(planUndo(this.places), ask, true);
   }
 
-  #run(isUndo: boolean, ask: (() => boolean) | null) {
+  #run(plan: Plan, ask: (() => boolean) | null, isUndo = false) {
     const said: string[] = [];
-    const plan = isUndo ? planUndo(this.places) : planSetup(this.places);
     const isDone = runPlan(plan, { ask, isUndo, say: (line) => said.push(line) });
     return { isDone, said: said.join("\n"), changes: plan.changes.length };
   }

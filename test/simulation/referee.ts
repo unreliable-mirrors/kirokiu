@@ -1,7 +1,7 @@
 // Watches a simulation and knows the rules by itself, from the architecture: nothing here comes from the scheduler,
 // so that a mistake in it can't hide itself.
 
-import type { Decision, Question, RunId, WaitingRun } from "../../src/scheduler/types.ts";
+import type { Decision, Question, RunId, RunningRun, WaitingRun } from "../../src/scheduler/types.ts";
 
 const spareGiB = 2;
 const place = { processors: 4, memoryGiB: 6 };
@@ -27,19 +27,20 @@ export function referee(): (question: Question, decision: Decision) => void {
       broken("With nothing running, somebody starts");
     }
 
-    const all = [...running, ...started.map((run) => ({ ...run, memoryGiB: 0 }))];
+    const all: RunningRun[] = [...running, ...started.map((run) => ({ ...run, startedAt: now, memoryGiB: 0 }))];
     const sum = (of: (run: (typeof all)[number]) => number, runs = all) => runs.reduce((total, run) => total + of(run), 0);
     const mayGrow = (run: (typeof all)[number]) => Math.max(0, run.expected.memoryGiB - run.memoryGiB);
+    const counts = (run: (typeof all)[number]) => Math.max(run.expected.processors, run.processors ?? 0);
     if (started.length > 0 && all.length > 1) {
       if (all.some(({ kind }) => kind === "alone")) broken("Nothing runs beside one that is alone");
-      if (sum((run) => run.expected.processors) > computer.processors + rounding) broken("Processors are promised once");
+      if (sum(counts) > computer.processors + rounding) broken("Processors are promised once");
       if (sum(mayGrow) > computer.freeMemoryGiB - spareGiB + rounding) broken("Memory is promised once");
     }
     const long = all.filter(({ kind }) => kind === "long");
     if (long.length > 1 && started.some(({ kind }) => kind === "long")) {
       const others = all.filter(({ kind }) => kind !== "long");
       const memoryLeft = computer.freeMemoryGiB + sum((run) => run.memoryGiB, others) - sum(mayGrow, long) - spareGiB;
-      if (sum((run) => run.expected.processors, long) + place.processors > computer.processors + rounding) {
+      if (sum(counts, long) + place.processors > computer.processors + rounding) {
         broken("Long ones leave processors for an ordinary one");
       }
       if (memoryLeft < place.memoryGiB - rounding) broken("Long ones leave memory for an ordinary one");
@@ -50,6 +51,9 @@ export function referee(): (question: Question, decision: Decision) => void {
     for (const [i, told] of decision.waiting.entries()) {
       if (!left.some(({ id }) => id === told.run) || told.place !== i + 1) broken("Everyone who waits has a place");
       if (told.reasons.length === 0) broken("Everyone who waits is told why");
+      if (told.reasons.some((reason) => reason.type === "processors" && !(reason.left >= 0 && reason.left < reason.needs))) {
+        broken("Nobody is told that fewer than no processors are left, or enough of them");
+      }
       if (closed ? told.expectedStart !== null : !(told.expectedStart! >= now && told.expectedStart! < Infinity)) {
         broken("Everyone who waits is told when");
       }

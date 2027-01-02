@@ -1,16 +1,18 @@
 import type { Decision, Question, RunId } from "../../src/scheduler/types.ts";
-import { schedule } from "../../src/scheduler/schedule.ts";
+import { overuse, schedule } from "../../src/scheduler/schedule.ts";
 import type { Rule, Scene } from "./simulator.ts";
 
 /** Asks the scheduler, and keeps with each run what the service has to keep. */
 export function ours(look?: (question: Question, decision: Decision) => void): Rule {
   const reservedAt = new Map<RunId, number>();
   const passed = new Set<RunId>();
+  const over = new Map<RunId, number>();
   return ({ now, processors, freeMemoryGiB, running, waiting }) => {
+    for (const { id, expected, processors } of running) over.set(id, overuse(expected.processors, processors, over.get(id) ?? 0));
     const question: Question = {
       now,
       computer: { processors, freeMemoryGiB },
-      running: running.map((run) => ({ ...run, passed: passed.has(run.id) })),
+      running: running.map((run) => ({ ...run, processors: over.get(run.id)!, passed: passed.has(run.id) })),
       waiting: waiting.map((run) => ({ ...run, reservedAt: reservedAt.get(run.id) ?? null })),
     };
     const decision = schedule(question);

@@ -2,7 +2,7 @@
 
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { version } from "../../package.json";
 import { lives, startOf, thisProcess } from "../../src/platform/process.ts";
@@ -237,15 +237,29 @@ describe.concurrent("the service", () => {
     expect(readFileSync(path).equals(before)).toBe(true);
   }, 60_000);
 
+  // Otherwise it would keep the port for ever, and no command could find it.
+  test("a service whose folder was deleted ends by itself", async () => {
+    await using world = await World.open();
+    const { pid } = await world.service();
+    const { started } = readLiveService(world.home)!;
+    // Windows doesn't let anybody delete what is open. And without config.json a service of the tests ends anyway.
+    const names = process.platform === "win32" ? ["service.json"] : readdirSync(world.home).filter((name) => name !== "config.json");
+    for (const name of names) rmSync(join(world.home, name), { recursive: true });
+    await until("its end", () => !lives({ pid, started }), 10_000);
+  }, 60_000);
+
   test("the service that users get is the real one: it looks at this computer, and grants nothing for 10 seconds", async () => {
     await using world = await World.open();
     const service = await findOrStartService({ home: world.home });
     const turn = new Turn(request(), { home: world.home });
-    const { pid, beginning } = await until("the run", async () => {
+    // On a busy computer the 10 seconds may be over before the run is there. Then its start says the same.
+    const status = await until("the run", async () => {
       const status = await service.status();
-      return status.waiting === 1 && status;
+      return status.waiting + status.running === 1 && status;
     });
-    expect({ pid, beginning }).toEqual({ pid: service.pid, beginning: true });
+    expect(status.pid).toBe(service.pid);
+    if (status.waiting === 1) expect(status.beginning).toBe(true);
+    else expect(world.rows()[0]!.startedAt! - status.startedAt).toBeGreaterThanOrEqual(10_000);
     expect(await turn.end({ result: "stopped", exitCode: null })).toBe(true);
   }, 60_000);
 

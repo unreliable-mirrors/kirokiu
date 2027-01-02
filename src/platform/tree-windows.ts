@@ -4,6 +4,7 @@
 import { ptr } from "bun:ffi";
 import { exitCodes, KirokiuError } from "../errors.ts";
 import { JobMeter } from "./job-meter.ts";
+import { atLowerPriority } from "./priority.ts";
 import { refused } from "./program.ts";
 import { graceMs, type Start, type Started, type Tree } from "./tree.ts";
 import type { TreeUse } from "./tree-use.ts";
@@ -23,14 +24,16 @@ export class TreeOnWindows implements Tree {
     const passes = output === "pass";
     let child;
     try {
-      child = Bun.spawn(program.words, {
-        argv0: program.path,
-        env,
-        stdin: "inherit",
-        stdout: passes ? "inherit" : "pipe",
-        stderr: passes ? "inherit" : "pipe",
-        windowsVerbatimArguments: program.isVerbatim ?? false,
-      });
+      child = atLowerPriority(() =>
+        Bun.spawn(program.words, {
+          argv0: program.path,
+          env,
+          stdin: "inherit",
+          stdout: passes ? "inherit" : "pipe",
+          stderr: passes ? "inherit" : "pipe",
+          windowsVerbatimArguments: program.isVerbatim ?? false,
+        }),
+      );
     } catch (error) {
       throw refused(program, error);
     }

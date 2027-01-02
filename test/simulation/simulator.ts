@@ -14,6 +14,8 @@ export interface Plan {
   real: Cost;
   /** When a person moves it to the front. */
   moved?: number;
+  /** The processors it uses go up and down around the real ones: times each of these in turn, for `everyMs` of its work. */
+  swing?: { everyMs: number; factors: readonly number[] };
 }
 
 export interface Machine {
@@ -29,7 +31,7 @@ export interface Scene {
   processors: number;
   memoryGiB: number;
   freeMemoryGiB: number;
-  running: { id: RunId; kind: Kind; expected: Cost; startedAt: number; memoryGiB: number }[];
+  running: { id: RunId; kind: Kind; expected: Cost; startedAt: number; memoryGiB: number; processors: number }[];
   waiting: { id: RunId; kind: Kind; expected: Cost; askedAt: number; movedToFrontAt: number | null }[];
 }
 
@@ -46,6 +48,8 @@ export interface Outcome {
   processorsUsed: number;
   memoryUsed: number;
   lowestFreeGiB: number;
+  /** At any moment. Above what the computer has, all go slower. */
+  mostProcessorsWanted: number;
 }
 
 export interface Ran extends Plan {
@@ -59,6 +63,8 @@ interface Active {
   startedAt: number;
   /** Of its work, as if it had all the processors it wants. */
   doneMs: number;
+  /** What it got of the processors since the last look. 0 before the first one. */
+  processors: number;
 }
 
 /** A run gets to its peak of memory after this share of its time. */
@@ -80,8 +86,13 @@ export function simulate(machine: Machine, plans: readonly Plan[], rule: Rule, t
   let processorMs = 0;
   let memoryMs = 0;
   let lowestFreeGiB = machine.memoryGiB;
+  let mostProcessorsWanted = 0;
 
   const memoryOf = ({ plan, doneMs }: Active) => plan.real.memoryGiB * Math.min(1, doneMs / (plan.real.ms * climb));
+
+  const wantedBy = ({ plan: { real, swing }, doneMs }: Active) =>
+    swing ? real.processors * swing.factors[Math.floor(doneMs / swing.everyMs) % swing.factors.length]! : real.processors;
+  const untilSwing = ({ plan: { swing }, doneMs }: Active) => (swing ? swing.everyMs - (doneMs % swing.everyMs) : Infinity);
 
   while (coming.length + waiting.length + active.length > 0) {
     while (coming[0] && coming[0].at <= now) waiting.push(coming.shift()!);
@@ -101,6 +112,7 @@ export function simulate(machine: Machine, plans: readonly Plan[], rule: Rule, t
           expected: each.plan.expected,
           startedAt: each.startedAt,
           memoryGiB: memoryOf(each),
+          processors: each.processors,
         })),
         waiting: waiting.map(({ id, kind, expected, at, moved }) => ({
           id,
@@ -113,25 +125,32 @@ export function simulate(machine: Machine, plans: readonly Plan[], rule: Rule, t
       for (const id of started) {
         const at = waiting.findIndex((plan) => plan.id === id);
         if (at < 0) throw new Error(`Run ${id} was started, but doesn't wait`);
-        active.push({ plan: waiting.splice(at, 1)[0]!, startedAt: now, doneMs: 0 });
+        active.push({ plan: waiting.splice(at, 1)[0]!, startedAt: now, doneMs: 0, processors: 0 });
       }
     }
     if (now > patience) throw new Error(`It stands still: ${waiting.map(({ id }) => id).join(", ")} never start`);
 
-    const wanted = active.reduce((sum, { plan }) => sum + plan.real.processors, 0);
+    const wanted = active.reduce((sum, each) => sum + wantedBy(each), 0);
+    mostProcessorsWanted = Math.max(mostProcessorsWanted, wanted);
     const speed = Math.min(1, machine.processors / wanted);
     const next = Math.min(
       coming[0]?.at ?? Infinity,
       waiting.length > 0 ? now + tickMs : Infinity,
       ...moves.filter((moment) => moment > now),
-      ...active.map(({ plan, doneMs }) => now + Math.max(1, Math.ceil((plan.real.ms - doneMs) / speed))),
+      ...active.map((each) => {
+        const ms = Math.min(each.plan.real.ms - each.doneMs, untilSwing(each));
+        return now + Math.max(1, Math.ceil(ms / speed));
+      }),
     );
     if (next === Infinity) break;
     const passed = next - now;
     processorMs += Math.min(wanted, machine.processors) * passed;
     memoryMs += active.reduce((sum, each) => sum + memoryOf(each), 0) * passed;
     now = next;
-    for (const each of active) each.doneMs += passed * speed;
+    for (const each of active) {
+      each.processors = wantedBy(each) * speed;
+      each.doneMs += passed * speed;
+    }
     active = active.filter(({ plan, startedAt, doneMs }) => {
       if (doneMs < plan.real.ms - 1e-3) return true;
       ran.push({ ...plan, startedAt, endedAt: now, waitedMs: startedAt - plan.at });
@@ -147,5 +166,6 @@ export function simulate(machine: Machine, plans: readonly Plan[], rule: Rule, t
     processorsUsed: processorMs / (machine.processors * tookMs),
     memoryUsed: memoryMs / (machine.memoryGiB * tookMs),
     lowestFreeGiB,
+    mostProcessorsWanted,
   };
 }

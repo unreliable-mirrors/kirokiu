@@ -1,12 +1,15 @@
-// The hook that Claude Code calls before every shell command of every agent. It stops one that `kirokiu.json` of the
-// repo lists as heavy and that isn't started through kirokiu, and says what to write instead.
+// The hook that Claude Code calls
+// - before every shell command of every agent. It stops one that `kirokiu.json` of the repo lists as heavy and that
+//   isn't started through kirokiu, and says what to write instead.
+// - when a session or a subagent starts. In a project with a `kirokiu.json` it hands over the rules, and nowhere else.
 //
 // - `kirokiu setup` copies this one file into kirokiu's folder. So it may import nothing of kirokiu, and as little as
 //   possible besides: each import is time that every shell command waits.
 // - It guards against mistakes and isn't a wall. Where it can't be sure, it lets the command through. It does so too if
 //   anything is wrong with itself: a broken kirokiu.json is for `kirokiu doctor` to explain.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 export type Shell = "bash" | "powershell";
@@ -307,6 +310,37 @@ function innerCommand(program: string, words: string[]): { text: string; shell: 
 const onThisSystem = (path: string) =>
   process.platform === "win32" ? path.replace(/^\/([a-z])(?=\/|$)/i, "$1:/") : path;
 
+// ---- The rules ----
+
+/**
+ * The `kirokiu.json` of each project that an agent in this folder works on: its own, or else those right below, as some
+ * start in the folder that holds their repos.
+ */
+export function projectFiles(folder: string, home = homedir()): string[] {
+  const own = findProjectFile(folder);
+  if (own) return [own];
+  // Everything is somewhere below these two, and on macOS a look into some folders of the user makes the system ask.
+  const at = resolve(folder);
+  if (at === resolve(home) || at === dirname(at)) return [];
+  const below = readdirSync(at, { withFileTypes: true }).filter((each) => each.isDirectory());
+  return below.map(({ name }) => join(at, name, "kirokiu.json")).filter((file) => existsSync(file)).sort();
+}
+
+/** What an agent that starts in this folder gets to read, or "" if no project there takes part. */
+export function rulesFor(folder: string, rules: () => string): string {
+  const files = projectFiles(folder);
+  if (files.length === 0) return "";
+  // Claude Code cuts off what has more than 10,000 characters.
+  const named = files.slice(0, 20).map((file) => `- ${file}`);
+  if (files.length > named.length) named.push(`- and ${files.length - named.length} more`);
+  return `Projects with a kirokiu.json take part in kirokiu, the queue for heavy work on this computer. Here that is so by:
+${named.join("\n")}
+
+The rules below count for the work in ${files.length === 1 ? "that project" : "those projects"}, and not in a project without such a file.
+
+${rules()}`;
+}
+
 // ---- The answer ----
 
 /** The command as it should be written, or null if it may start as it is. */
@@ -339,9 +373,15 @@ export function instead(command: string, shell: Shell, folder: string): { heavy:
 export function answerTo(input: string, env: Record<string, string | undefined>): string {
   // It belongs to a run that has its turn, or the computer is there for it alone. As in `kirokiu run`.
   if (env.KIROKIU_RUN || !["", "0", "false"].includes((env.CI ?? "").toLowerCase())) return "";
-  const { tool_name, tool_input, cwd } = JSON.parse(input);
+  const { hook_event_name, tool_name, tool_input, cwd } = JSON.parse(input);
+  if (typeof cwd !== "string") return "";
+  if (hook_event_name === "SessionStart" || hook_event_name === "SubagentStart") {
+    // Setup puts them beside this file.
+    const additionalContext = rulesFor(cwd, () => readFileSync(join(import.meta.dir, "kirokiu-rules.md"), "utf8"));
+    return additionalContext && JSON.stringify({ hookSpecificOutput: { hookEventName: hook_event_name, additionalContext } });
+  }
   const command = tool_input?.command;
-  if (typeof command !== "string" || typeof cwd !== "string") return "";
+  if (typeof command !== "string") return "";
   const better = instead(command, tool_name === "PowerShell" ? "powershell" : "bash", cwd);
   if (!better) return "";
   return JSON.stringify({
@@ -353,7 +393,7 @@ So it has to ask kirokiu for its turn. Run this instead, in the background:
 
 ${better.command}
 
-It may wait long. Don't stop it for that, and don't start it twice. If kirokiu doesn't work, say so and stop: kirokiu doctor tells what is wrong.`,
+It may wait long. Don't stop it for that, and don't start it twice. If kirokiu doesn't work, say so and stop: kirokiu doctor tells what is wrong. kirokiu sop prints the rules for heavy work.`,
     },
   });
 }

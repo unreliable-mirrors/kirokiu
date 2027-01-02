@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { schedule } from "../src/scheduler/schedule.ts";
+import { overuse, schedule } from "../src/scheduler/schedule.ts";
 import type { Cost, Decision, Question, RunId, RunningRun, WaitingRun } from "../src/scheduler/types.ts";
 import { referee } from "./simulation/referee.ts";
 import { fixedPlaces, ours } from "./simulation/rules.ts";
@@ -69,6 +69,44 @@ describe("who may start", () => {
   test("Exactly all processors may be promised, also in fractions", () => {
     const tenth = { expected: cost({ processors: 1.6, memoryGiB: 0.1 }) };
     expect(started(ask({ waiting: Array.from({ length: 11 }, (_, i) => waits(i + 1, tenth)) }))).toHaveLength(10);
+  });
+
+  test("The others wait while a run uses many more processors than expected, until there is room", () => {
+    // Nobody knew it, so it was taken for one of 4.
+    const greedy = plan(1, 0, { expected: cost({ processors: 4 }), real: cost({ processors: 14 }) });
+    const others = [2, 3, 4].map((id) => plan(id, 1, { expected: cost({ processors: 4 }) }));
+    const outcome = play([greedy, ...others, plan(5, 1, { expected: cost({ ms: minutes(5) }) })]);
+    expect(outcome.mostProcessorsWanted).toBe(16);
+    // The one of 2 still fits beside it.
+    expect([2, 3, 4, 5].map((id) => startOf(outcome, id))).toEqual([10, 10, 10, 1]);
+  });
+
+  test("A run that uses up to half as much again as expected holds nobody up, and above that all it uses counts", () => {
+    expect([1, 5.9, 6, 6.1, 14].map((inUse) => overuse(4, inUse, 0))).toEqual([0, 0, 0, 6.1, 14]);
+    const outcome = play([1, 2, 3, 4].map((id) => plan(id, id - 1, { expected: cost({ processors: 4 }), real: cost({ processors: 5.9 }) })));
+    expect(outcome.runs.every(({ waitedMs }) => waitedMs === 0)).toBe(true);
+  });
+
+  test("A run that uses less than expected lets nobody else in", () => {
+    for (const processors of [undefined, 0, 1]) {
+      const running = [runs(9, { expected: cost({ processors: 12 }), ...(processors !== undefined && { processors }) })];
+      const decision = ask({ running, waiting: [waits(1, { expected: cost({ processors: 5 }) })] });
+      expect(why(decision, 1)).toEqual([{ type: "processors", needs: 5, left: 4 }]);
+    }
+  });
+
+  test("With more in use than the computer has, nobody is told of fewer than none, and all is right once it has ended", () => {
+    const running = [
+      runs(8, { kind: "long", expected: cost({ processors: 4, ms: minutes(20) }), processors: 15 }),
+      runs(9, { expected: cost({ processors: 8, ms: minutes(60) }) }),
+    ];
+    const waiting = [waits(1, { expected: cost({ processors: 8 }) }), waits(2, { kind: "long", expected: cost({ ms: minutes(1) }) })];
+    const decision = ask({ running, waiting });
+    expect(started(decision)).toEqual([]);
+    expect(why(decision, 1)).toEqual([{ type: "processors", needs: 8, left: 0 }]);
+    expect(why(decision, 2)).toEqual([{ type: "processors", needs: 2, left: 0 }, { type: "long-room" }]);
+    expect(decision.reservation).toMatchObject({ run: 1, start: now + minutes(15), waitsFor: [8] });
+    expect(decision.waiting.map(({ expectedStart }) => expectedStart)).toEqual([now + minutes(15), now + minutes(25)]);
   });
 
   test("Memory is never promised twice, also when several start at the same moment", () => {
@@ -246,6 +284,32 @@ describe("the reserved start", () => {
     const waited = outcome.runs.filter(({ id, at }) => id >= 100 && at < minutes(110)).map(({ waitedMs }) => waitedMs);
     expect(Math.max(...waited)).toBeLessThanOrEqual(minutes(3));
     expect(startOf(outcome, 2)).toBeLessThanOrEqual(122);
+  });
+
+  /** A long one of 4, one of 8 for 30 minutes, and one of 12 that waits for both or only for the second. */
+  const beside = (swing: NonNullable<Plan["swing"]>) => [
+    plan(1, 0, { expected: cost({ processors: 4, ms: minutes(180) }), swing }),
+    plan(2, 0, { expected: cost({ processors: 8, ms: minutes(30) }) }),
+    plan(3, 1, { expected: cost({ processors: 12 }) }),
+    ...stream(100),
+  ];
+
+  test("It doesn't jump back and forth when a run uses about half as much again as expected", () => {
+    const starts: number[] = [];
+    const swing = { everyMs: 20_000, factors: [1.4, 1.55, 1.45, 1.6, 1.5] };
+    simulate(computer, beside(swing), ours(({ now }, { reservation }) => {
+      if (now < minutes(180) && reservation?.run === 3 && reservation.start !== starts.at(-1)) starts.push(reservation.start);
+    }));
+    expect(starts.map((start) => start / minutes(1))).toEqual([30, 180]);
+  });
+
+  test("Nobody is passed for ever while the use of another run goes up and down", () => {
+    for (const everyMs of [minutes(0.5), minutes(3), minutes(20)]) {
+      const outcome = play(beside({ everyMs, factors: [1, 3] }));
+      expect(startOf(outcome, 3)).toBeGreaterThanOrEqual(30);
+      // At the worst when the one that goes up and down has ended.
+      expect(startOf(outcome, 3)).toBeLessThanOrEqual(182);
+    }
   });
 
   test("Those that passed never move it later, however long they take", () => {

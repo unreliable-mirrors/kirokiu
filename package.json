@@ -1,6 +1,6 @@
 {
   "name": "kirokiu",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "One queue for all the heavy work that coding agents start on a computer",
   "license": "MIT",
   "repository": "github:unreliable-mirrors/kirokiu",

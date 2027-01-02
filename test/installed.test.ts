@@ -54,7 +54,7 @@ test("the .env of the folder it is called from doesn't reach it", () => {
   expect(stderr.toString().trim()).toBe("clean");
 });
 
-test("ending the installed command by force ends what it runs, also where it is a program that starts Bun", async () => {
+test.concurrent("ending the installed command by force ends what it runs, also where it is a program that starts Bun", async () => {
   await using world = await World.open();
   const words = ["run", "x", "--", process.execPath, join(import.meta.dir, "runner/child.ts"), "stay", "command"];
   const run = world.spawn([bin, ...words], { ...env, KIROKIU_HOME: world.home, CI: "1" });
@@ -63,7 +63,7 @@ test("ending the installed command by force ends what it runs, also where it is 
   await until("its end", () => !lives(command));
 }, 30_000);
 
-test("asked to stop, the installed command ends what it runs, with the code of the signal", async () => {
+test.concurrent("asked to stop, the installed command ends what it runs, with the code of the signal", async () => {
   await using world = await World.open();
   const script = (name: string) => [process.execPath, join(import.meta.dir, "runner", name)];
   const words = [...(onWindows ? [...script("console.ts"), "0"] : []), bin, "run", "x", "--", ...script("child.ts"), "tree"];
@@ -146,10 +146,25 @@ describe("the launcher of examples/, as a project calls it", () => {
     expect(await run.exited).toBe(143);
   }, 30_000);
 
+  test.concurrent("ending it by force alone ends kirokiu and the command too", async () => {
+    await using world = await World.open();
+    await world.readyService();
+    const command = [process.execPath, join(import.meta.dir, "runner/child.ts"), "tree"];
+    const more = { ...env, ...ways["through kirokiu"], KIROKIU_RUN: undefined, KIROKIU_HOME: world.home };
+    const run = world.spawn([process.execPath, launcher, "x", "--", ...command], more);
+    const all = await until("the tree", () => {
+      const { command, child } = world.children();
+      return command && child && [command, child];
+    });
+    process.kill(run.pid, "SIGKILL");
+    await until("their end", () => !all.some(lives));
+    await until("the free turn", () => world.rows()[0]!.state !== "running");
+  }, 30_000);
+
   // On Windows a console sends Ctrl+C to everybody in it, and on the others only the launcher gets the signal here.
   const signals = process.platform === "win32" ? [["Ctrl+C", 130]] as const : [["SIGINT", 130], ["SIGTERM", 143]] as const;
   for (const [signal, exitCode] of signals) {
-    test(`through kirokiu: ${signal} ends the command, and the exit code says so`, async () => {
+    test.concurrent(`through kirokiu: ${signal} ends the command, and the exit code says so`, async () => {
       await using world = await World.open();
       const press = process.platform === "win32" ? [process.execPath, join(import.meta.dir, "runner/console.ts"), "0"] : [];
       const command = [process.execPath, join(import.meta.dir, "runner/child.ts"), "stay", "command"];
@@ -168,22 +183,22 @@ describe("the launcher of examples/, as a project calls it", () => {
 const isGone = (child: ReturnType<World["spawn"]>) =>
   Promise.race([outcome(child).then(() => true), Bun.sleep(10_000).then(() => false)]);
 
-test("ending the installed tail or wait by force leaves nothing behind that goes on looking", async () => {
+test.concurrent("ending the installed tail or wait by force leaves nothing behind that goes on looking", async () => {
   await using world = await World.open();
   await world.readyService();
   const own = { ...env, KIROKIU_HOME: world.home };
   world.spawn([bin, "run", "x", "--", process.execPath, join(import.meta.dir, "runner/child.ts"), "lines", "1"], own);
   await until("the run", () => world.children().lines);
-  for (const command of ["tail", "wait"]) {
-    const looks = world.spawn([bin, command, "1"], own);
-    await Bun.sleep(1_000);
-    expect(looks.exitCode).toBeNull();
-    looks.kill("SIGKILL");
-    expect(await isGone(looks)).toBe(true);
+  const looks = ["tail", "wait"].map((command) => world.spawn([bin, command, "1"], own));
+  await Bun.sleep(1_000);
+  for (const look of looks) {
+    expect(look.exitCode).toBeNull();
+    look.kill("SIGKILL");
   }
+  expect(await Promise.all(looks.map(isGone))).toEqual([true, true]);
 }, 40_000);
 
-test.if(process.platform === "win32")("ending kirokiu.exe while Bun is still starting ends it too, and nothing is run", async () => {
+test.concurrent.if(process.platform === "win32")("ending kirokiu.exe while Bun is still starting ends it too, and nothing is run", async () => {
   await using world = await World.open();
   await world.readyService();
   // Before the first line of kirokiu.

@@ -3,10 +3,12 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from 
 import { totalmem, tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandLine } from "../src/platform/detached.ts";
+import { splitLine, wordsOf } from "../src/platform/end-process.ts";
 import { endLeftovers } from "../src/platform/leftovers.ts";
 import { makeTree } from "../src/platform/make-tree.ts";
 import { freeMemoryGiB } from "../src/platform/memory.ts";
 import { closeOnWindows } from "../src/platform/private-folder.ts";
+import { priorityOf } from "../src/platform/priority.ts";
 import { findProgram } from "../src/platform/program.ts";
 import { lives, startOf, thisProcess, type ProcessId } from "../src/platform/process.ts";
 import { until, World } from "./service/world.ts";
@@ -51,6 +53,21 @@ test.if(onWindows)("a command line gives a program the same words again", () => 
   const line = commandLine([process.execPath, "-e", "console.log(JSON.stringify(process.argv.slice(1)))", ...words]);
   const { stdout } = Bun.spawnSync(["cmd", "/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true });
   expect(JSON.parse(stdout.toString())).toEqual(words);
+});
+
+test("the words that a process was started with are read as they were given", async () => {
+  const words = ["two words", 'say "hi"', "ends with \\", "\\\\server\\share\\", 'a\\"b', "ñ 日本", ""];
+  expect(splitLine(commandLine(words))).toEqual(words);
+  expect(splitLine('"all" but "one"')).toEqual([]);
+  const command = [process.execPath, "-e", "await Bun.sleep(40_000)", ...words];
+  const child = onWindows
+    ? Bun.spawn([command[0]!, commandLine(command.slice(1))], { stdio: ["ignore", "ignore", "ignore"], windowsVerbatimArguments: true, argv0: `"${command[0]}"` })
+    : Bun.spawn(command, { stdio: ["ignore", "ignore", "ignore"] });
+  try {
+    await until("its words", () => Bun.deepEquals(wordsOf(child.pid), command), 5_000);
+  } finally {
+    child.kill("SIGKILL");
+  }
 });
 
 test.if(onWindows)("a home outside the user's folder is closed to everybody else", () => {
@@ -136,6 +153,8 @@ describe.concurrent("a detached program", () => {
       await caller.exited;
       await Bun.sleep(300);
       expect(lives(shown)).toBe(true);
+      // Whoever may go back to the ordinary priority does.
+      expect(priorityOf(shown.pid)).toBe(onWindows || process.getuid!() === 0 ? 0 : 10);
     } finally {
       if (lives(shown)) process.kill(shown.pid, "SIGKILL");
       await until("its end", () => !lives(shown));
@@ -164,7 +183,7 @@ describe.concurrent("a detached program", () => {
 
   const kill = (pid: number) => process.kill(pid, "SIGKILL");
 
-  test("outlives its caller's whole tree, and gets nothing of the caller's environment", async () => {
+  test("outlives its caller's whole tree, and gets nothing of its environment, nor of its priority where the system allows that", async () => {
     await outlives("none", endTree);
   }, 40_000);
 

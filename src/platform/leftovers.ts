@@ -42,7 +42,7 @@ export const ownProcesses = () => (process.platform === "darwin" ? ownProcessesO
 
 /** Empty if it can't be read, as the process has ended. */
 export function environmentOf(pid: number): string[] {
-  if (process.platform === "darwin") return environmentOnMac(pid);
+  if (process.platform === "darwin") return wordsOnMac(pid).environment;
   try {
     return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
   } catch {
@@ -72,16 +72,18 @@ function ownProcessesOnMac(): number[] {
   return [...pids.subarray(0, bytes / 4)].filter((pid) => pid > 0);
 }
 
-function environmentOnMac(pid: number): string[] {
+/** What the program was started with. Both are empty if it can't be read. */
+export function wordsOnMac(pid: number): { command: string[]; environment: string[] } {
   const [kernel, argumentsAndEnvironment] = [1, 49];
   const question = new Int32Array([kernel!, argumentsAndEnvironment!, pid]);
   const answer = new Uint8Array(1024 * 1024);
   const size = new BigUint64Array([BigInt(answer.length)]);
   mac ??= openMac();
-  if (mac.sysctl(ptr(question), 3, ptr(answer), ptr(size), null, 0) !== 0) return [];
+  if (mac.sysctl(ptr(question), 3, ptr(answer), ptr(size), null, 0) !== 0) return { command: [], environment: [] };
   // The number of arguments, the path of the program, some zero bytes, the arguments, and then the environment.
   const count = new DataView(answer.buffer).getInt32(0, true);
   const words = Buffer.from(answer.buffer, 4, Math.max(0, Number(size[0]) - 4)).toString("utf8").split("\0");
   const firstArgument = words.findIndex((word, i) => i > 0 && word !== "");
-  return firstArgument < 0 ? [] : words.slice(firstArgument + count);
+  if (firstArgument < 0) return { command: [], environment: [] };
+  return { command: words.slice(firstArgument, firstArgument + count), environment: words.slice(firstArgument + count) };
 }

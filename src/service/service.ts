@@ -7,6 +7,7 @@ import { KirokiuError } from "../errors.ts";
 import { endLeftovers } from "../platform/leftovers.ts";
 import { freeMemoryGiB } from "../platform/memory.ts";
 import { readPower, type Power } from "../platform/power.ts";
+import { priorityOf } from "../platform/priority.ts";
 import { isGone, lives, thisProcess } from "../platform/process.ts";
 import type { Computer } from "../scheduler/types.ts";
 import { refreshCopies } from "../setup/copies.ts";
@@ -102,6 +103,9 @@ export async function runService(home: string, log: Log, surroundings = usual): 
   files.writeServiceInfo(home, { ...thisProcess(), port: config.port, version: ownHello.version, token });
   files.removeStartError(home);
   log(`Started: version ${ownHello.version}, port ${config.port}`);
+  if ((priorityOf(process.pid) ?? 0) > 0) {
+    log("It has a lower priority than ordinary programs, as a program with a lower one started it, such as a run, and the system doesn't let it go back");
+  }
 
   let cleanedAt = 0;
   const clean = () => {
@@ -119,6 +123,8 @@ export async function runService(home: string, log: Log, surroundings = usual): 
     void awake?.look(turns.count("running") > 0);
     guard(log, () => dashboard.tick(record()));
     guard(log, clean);
+    // It would keep the port, and no other service could start.
+    guard(log, () => files.hasServiceInfo(home) || ended.resolve("its folder or its service.json was deleted"));
   }, tickMs);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => ended.resolve(signal));
 
@@ -143,7 +149,7 @@ async function lockUnlessOther(home: string): Promise<(() => void) | null> {
     if (other && (await answers(other))) return null;
     if (Date.now() > giveUpAt) {
       const who = other ? `process ${other.pid}` : "another process";
-      throw new KirokiuError(`A service is there already (${who}), but it doesn't answer. Stop that process`);
+      throw new KirokiuError(`A service is there already (${who}), but it doesn't answer. A person can end it: kirokiu service stop`);
     }
     await Bun.sleep(50);
   }

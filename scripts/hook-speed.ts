@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeCopy, hookName } from "../src/setup/copies.ts";
+import { writeCopy, hookName, rulesName } from "../src/setup/copies.ts";
 import { hookHandler } from "../src/setup/hook-entry.ts";
 
 const times = Number(process.argv[2] ?? 30);
@@ -14,7 +14,7 @@ try {
   mkdirSync(repo);
   writeFileSync(join(repo, "kirokiu.json"), '{ "heavy": ["bun run test:slow", "bun test"] }');
   writeFileSync(join(folder, "empty.ts"), "");
-  writeCopy(folder, hookName);
+  for (const name of [hookName, rulesName] as const) writeCopy(folder, name);
   const { command, args } = hookHandler(folder);
   const input = (text: string, cwd: string) => JSON.stringify({ tool_name: "Bash", tool_input: { command: text }, cwd });
   const cases: [string, string[], string][] = [
@@ -22,6 +22,7 @@ try {
     ["no kirokiu.json", args, input("git status && ls -la", folder)],
     ["a light command beside one", args, input("git status && ls -la", repo)],
     ["a heavy one, which is stopped", args, input("cd . && bun run test:slow", repo)],
+    ["a session that gets the rules", args, JSON.stringify({ hook_event_name: "SessionStart", cwd: repo })],
   ];
   const measured = cases.map(() => ({ wall: [] as number[], processor: [] as number[] }));
   const env = { ...process.env, CI: undefined, KIROKIU_RUN: undefined };

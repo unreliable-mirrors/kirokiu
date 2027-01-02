@@ -27,7 +27,7 @@ export const serviceLogFile = (home: string) => join(home, "service.log");
 /** What `kirokiu open` lets the browser open. */
 export const openFile = (home: string) => join(home, "open.html");
 const pauseFile = (home: string) => join(home, "paused");
-const infoFile = (home: string) => join(home, "service.json");
+export const serviceInfoFile = (home: string) => join(home, "service.json");
 const errorFile = (home: string) => join(home, "service-error.json");
 
 export function makeHome(home: string): void {
@@ -40,7 +40,7 @@ export function makeHome(home: string): void {
  * belong to another program by now, and so may its port, which must never be sent the token.
  */
 export function readLiveService(home: string): ServiceInfo | null {
-  const info = read(infoFile(home));
+  const info = read(serviceInfoFile(home));
   if (!info) return null;
   const { pid, started, port, version, token } = info;
   if (typeof pid !== "number" || typeof port !== "number") return null;
@@ -48,8 +48,10 @@ export function readLiveService(home: string): ServiceInfo | null {
   return lives({ pid, started }) ? { pid, started, port, version, token } : null;
 }
 
-export const writeServiceInfo = (home: string, info: ServiceInfo) => write(infoFile(home), info);
-export const removeServiceInfo = (home: string) => rmSync(infoFile(home), { force: true });
+export const writeServiceInfo = (home: string, info: ServiceInfo) => write(serviceInfoFile(home), info);
+/** False once somebody has deleted it, and most often the whole folder with it. Then no command can find the service. */
+export const hasServiceInfo = (home: string) => statSync(serviceInfoFile(home), { throwIfNoEntry: false }) !== undefined;
+export const removeServiceInfo = (home: string) => rmSync(serviceInfoFile(home), { force: true });
 
 /** Since when the queue is paused, or null. A file of its own, so that whoever finds the queue stopped can see why. */
 export const readPause = (home: string): number | null =>

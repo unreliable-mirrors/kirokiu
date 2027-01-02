@@ -6,9 +6,10 @@ import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { engines } from "../../package.json";
 import { defaultConfig, loadConfig } from "../config.ts";
-import { findProjectFile, parseProject } from "../hook/kirokiu-hook.ts";
+import { findProjectFile, parseProject, projectFiles } from "../hook/kirokiu-hook.ts";
 import { whyNotAwake } from "../platform/awake.ts";
 import { endsRequestsOnBattery } from "../platform/power.ts";
+import { priorityOf } from "../platform/priority.ts";
 import { isOpenToOthers } from "../platform/rights.ts";
 import { otherOlderFolder } from "../service/bridge.ts";
 import { findService } from "../service/client.ts";
@@ -16,9 +17,9 @@ import { readStartError, serviceLogFile } from "../service/files.ts";
 import type { QueueView } from "../service/protocol.ts";
 import { olderTroubles } from "../words.ts";
 import { copyPath, hookName, isCurrent, rulesName } from "./copies.ts";
-import { callsRight, coversShells, findHooks } from "./hook-entry.ts";
+import { callsRight, coversShells, findHooks, hookEvents, isStart } from "./hook-entry.ts";
 import { configFile, memoryFile, settingsFile, type Places } from "./places.ts";
-import { settingsIn } from "./plan.ts";
+import { concernsAll, settingsIn } from "./plan.ts";
 import { findImports, leadsHome } from "./rules-import.ts";
 import { readTextFile } from "./text-file.ts";
 
@@ -33,7 +34,9 @@ const right = (what: string): Finding => ({ state: "right", what });
 const note = (what: string, repair?: string): Finding => ({ state: "note", what, ...(repair && { repair }) });
 const wrong = (what: string, repair: string): Finding => ({ state: "wrong", what, repair });
 
-const bySetup = "Ask the user to call kirokiu setup in a terminal. It shows each change and asks";
+/** It keeps what the user chose. */
+const bySetup = (places: Places, forAll = concernsAll(places)) =>
+  `Ask the user to call kirokiu setup${forAll ? " --all-projects" : ""} in a terminal. It shows each change and asks`;
 
 /** `folder` is where doctor was called: its kirokiu.json is looked at too. */
 export async function examine(places: Places, folder: string, env: Record<string, string | undefined> = process.env): Promise<Finding[]> {
@@ -44,9 +47,9 @@ export async function examine(places: Places, folder: string, env: Record<string
     ["The service", () => service(places)],
     ["Staying awake", () => awake(places)],
     ["The rules", () => rules(places)],
-    ["The hook", () => hook(places, env)],
+    ["The hook", () => hook(places, folder, env)],
     ["The bridge", () => bridge(places)],
-    ["kirokiu.json", () => project(folder)],
+    ["kirokiu.json", () => project(places, folder)],
   ];
   const findings: Finding[] = [];
   for (const [name, check] of checks) {
@@ -113,10 +116,13 @@ async function service(places: Places): Promise<Finding[]> {
   if (running) {
     const status = await running.status().catch((error: Error) => error);
     if (status instanceof Error) {
-      return [...findings, wrong(`The service (process ${running.pid}) doesn't answer: ${status.message}`, `Look into ${serviceLogFile(places.home)}. If nothing there helps, ask the user to end process ${running.pid}: runs go on, and the next command starts a new service`)];
+      return [...findings, wrong(`The service (process ${running.pid}) doesn't answer: ${status.message}`, `Look into ${serviceLogFile(places.home)}. If nothing there helps, ask the user to run kirokiu service stop, which ends it by force if it must: runs go on, and the next command starts a new service`)];
     }
     findings.push(right(`The service runs: version ${status.version}, process ${running.pid}, port ${running.port}`));
     if (running.port !== port) findings.push(note(`config.json says port ${port} by now`, "kirokiu service stop, and the next command starts it there"));
+    if ((priorityOf(running.pid) ?? 0) > 0) {
+      findings.push(note("The service has a lower priority than ordinary programs, as a run or something like it has started it. It may answer late while the computer is busy", "kirokiu service stop, and then kirokiu queue outside of any run"));
+    }
     return findings;
   }
   const error = readStartError(places.home);
@@ -165,40 +171,85 @@ function awake(places: Places): Finding[] {
 
 function rules(places: Places): Finding[] {
   const path = memoryFile(places);
-  const found = findImports(readTextFile(path).text ?? "", places.claude);
-  if (found.length === 0) return [wrong(`${path} doesn't import the rules, so agents don't know them`, bySetup)];
-  if (!found.some((each) => leadsHome(each, places.home))) {
-    return [wrong(`${path} imports the rules from ${found[0]!.path}, and not from ${places.home}`, bySetup)];
+  const imports = findImports(readTextFile(path).text ?? "", places.claude);
+  if (imports.length > 0 && !imports.some((each) => leadsHome(each, places.home))) {
+    return [wrong(`${path} imports the rules from ${imports[0]!.path}, and not from ${places.home}`, bySetup(places, true))];
   }
-  return [isCurrent(places.home, rulesName) ? right(`${path} imports the rules`) : stale(places, rulesName)];
+  const settings = settingsFile(places);
+  let starts;
+  try {
+    starts = findHooks(settingsIn(readTextFile(settings))).filter(isStart);
+  } catch {
+    // The look at the hook says it.
+    return [];
+  }
+  const missing = hookEvents.filter((event) => event !== "PreToolUse" && !starts.some((each) => each.event === event));
+  if (imports.length === 0 && missing.length > 0) {
+    return [wrong(`${settings} has no hook of kirokiu for ${missing.join(" and ")}, so agents don't get the rules`, bySetup(places))];
+  }
+  if (!isCurrent(places.home, rulesName)) return [stale(places, rulesName)];
+  if (imports.length > 0 && starts.length > 0) {
+    return [wrong(`Agents get the rules twice: ${path} imports them, and the hook in ${settings} gives them too`, "Ask the user which projects kirokiu is for, and to call kirokiu setup for those with a kirokiu.json, or kirokiu setup --all-projects")];
+  }
+  if (imports.length > 0) return [right(`Agents get the rules in every project, as ${path} imports them. For only those with a kirokiu.json: kirokiu setup`)];
+  return [right("Agents get the rules only in projects with a kirokiu.json. For every project: kirokiu setup --all-projects")];
 }
 
-const stale = ({ home }: Places, name: typeof rulesName | typeof hookName) =>
-  wrong(`${copyPath(home, name)} is missing, or not of this version`, bySetup);
+const stale = (places: Places, name: typeof rulesName | typeof hookName) =>
+  wrong(`${copyPath(places.home, name)} is missing, or not of this version`, bySetup(places));
 
-function hook(places: Places, env: Record<string, string | undefined>): Finding[] {
+async function hook(places: Places, folder: string, env: Record<string, string | undefined>): Promise<Finding[]> {
   const path = settingsFile(places);
   const settings = settingsIn(readTextFile(path));
-  const found = findHooks(settings);
-  if (found.length === 0) return [wrong(`${path} has no hook of kirokiu, so nothing stops a heavy command outside it`, bySetup)];
+  const all = findHooks(settings);
+  const found = all.filter((each) => !isStart(each));
+  if (found.length === 0) return [wrong(`${path} has no hook of kirokiu for PreToolUse, so nothing stops a heavy command outside it`, bySetup(places))];
+  const isRight = (event: string) => all.some((each) => each.event === event && callsRight(each, places.home));
   const ours = found.find((each) => callsRight(each, places.home));
-  if (!ours) return [wrong(`The hook in ${path} calls a Bun or a file that isn't the one of this kirokiu`, bySetup)];
+  if (!ours || !all.every(({ event }) => isRight(event))) {
+    return [wrong(`The hook in ${path} calls a Bun or a file that isn't the one of this kirokiu`, bySetup(places))];
+  }
   if (settings.disableAllHooks === true) return [wrong(`"disableAllHooks" in ${path} turns off the hook too`, "Ask the user whether that is still wanted")];
   if (!coversShells(ours.matcher)) {
     return [wrong(`The hook in ${path} has the matcher ${JSON.stringify(ours.matcher)}, which leaves out Bash or PowerShell`, 'Ask the user to make it "Bash|PowerShell"')];
   }
   if (!isCurrent(places.home, hookName)) return [stale(places, hookName)];
-  return [tryHook(ours.handler as { command: string; args: string[] }, env)];
+  if (!isCurrent(places.home, rulesName)) return [];
+  const handler = ours.handler as { command: string; args: string[] };
+  const takesPart = all.some(isStart) && projectFiles(folder).length > 0;
+  return Promise.all([tryHook(handler, folder, env), ...(takesPart ? [tryStart(handler, folder, env)] : [])]);
 }
 
-/** Calls it as Claude Code does, with a command that is never heavy. */
-function tryHook({ command, args }: { command: string; args: string[] }, env: Record<string, string | undefined>): Finding {
-  const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: "true" }, cwd: process.cwd() });
+/** Calls it as Claude Code does, as on no CI and outside of any run. */
+async function callHook({ command, args }: { command: string; args: string[] }, input: object, env: Record<string, string | undefined>) {
   const began = performance.now();
-  const { exitCode, stdout, stderr } = Bun.spawnSync([command, ...args], { stdin: Buffer.from(input), env, windowsHide: true, timeout: 10_000 });
-  const ms = Math.round(performance.now() - began);
-  if (exitCode === 0 && stdout.length + stderr.length === 0) return right(`The hook works, and answered in ${ms} ms`);
-  return wrong(`The hook fails, so it stops nothing: ${stderr.toString().trim().split("\n").at(-1) || `exit code ${exitCode}`}`, "If that names a file of this project, such as bunfig.toml, the mistake is there. Otherwise update kirokiu");
+  const called = Bun.spawn([command, ...args], {
+    stdin: Buffer.from(JSON.stringify(input)),
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...env, CI: "", KIROKIU_RUN: "" },
+    windowsHide: true,
+    timeout: 10_000,
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([called.stdout.text(), called.stderr.text(), called.exited]);
+  const why = stderr.trim().split("\n").at(-1) || (exitCode === 0 ? "" : `exit code ${exitCode}`);
+  return { stdout, why, ms: Math.round(performance.now() - began) };
+}
+
+const repairHook = "If that names a file of this project, such as bunfig.toml, the mistake is there. Otherwise update kirokiu";
+
+/** With a command that is never heavy. */
+async function tryHook(handler: { command: string; args: string[] }, cwd: string, env: Record<string, string | undefined>): Promise<Finding> {
+  const { stdout, why, ms } = await callHook(handler, { tool_name: "Bash", tool_input: { command: "true" }, cwd }, env);
+  if (!stdout && !why) return right(`The hook works, and answered in ${ms} ms`);
+  return wrong(`The hook fails, so it stops nothing: ${why || "it answers a light command"}`, repairHook);
+}
+
+/** As a session that starts here. */
+async function tryStart(handler: { command: string; args: string[] }, cwd: string, env: Record<string, string | undefined>): Promise<Finding> {
+  const { stdout, why } = await callHook(handler, { hook_event_name: "SessionStart", cwd }, env);
+  if (stdout.includes('"additionalContext"') && !why) return right("An agent that starts here gets the rules from the hook");
+  return wrong(`An agent that starts here doesn't get the rules from the hook: ${why || "it says nothing"}`, repairHook);
 }
 
 async function bridge(places: Places): Promise<Finding[]> {
@@ -230,9 +281,14 @@ export function bridgeOf({ older }: Pick<QueueView, "older">, elsewhere = older 
   return troubles.map((trouble) => wrong(trouble, repair));
 }
 
-function project(folder: string): Finding[] {
+function project(places: Places, folder: string): Finding[] {
   const file = findProjectFile(folder);
-  if (!file) return [note("There is no kirokiu.json in this repo, so the hook stops nothing here")];
+  if (!file) {
+    const below = projectFiles(folder);
+    if (below.length > 0) return [note(`This folder has no kirokiu.json of its own, but projects in it take part: ${below.map(dirname).join(", ")}`)];
+    const rest = concernsAll(places) ? "The hook stops nothing here, but agents get the rules, as in every project" : "Agents don't get the rules here, and the hook stops nothing";
+    return [note(`This project doesn't take part, as it has no kirokiu.json. ${rest}`)];
+  }
   const { heavy, mistakes } = parseProject(readFileSync(file, "utf8"));
   const scripts = scriptsOf(dirname(file));
   for (const { written, words } of heavy) {
@@ -241,7 +297,7 @@ function project(folder: string): Finding[] {
       mistakes.push(`${JSON.stringify(written)} asks for its turn by itself (see package.json), so it doesn't belong in the list`);
     }
   }
-  if (mistakes.length === 0) return [right(`${file}: ${heavy.length === 1 ? "1 heavy command" : `${heavy.length} heavy commands`}`)];
+  if (mistakes.length === 0) return [right(`This project takes part, by ${file}: ${heavy.length === 1 ? "1 heavy command" : `${heavy.length} heavy commands`}`)];
   return mistakes.map((mistake) => wrong(`${file}: ${mistake}`, "Correct it there"));
 }
 
