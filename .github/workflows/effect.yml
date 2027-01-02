@@ -23,7 +23,7 @@ jobs:
           export PATH="$(cat path.txt)"
           ps -o pid,pri,nice,comm -p $$
           bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts
-          bun .github/probe.ts
+          bash .github/probe.sh
           echo finished
           J
           echo "$PATH" > path.txt
