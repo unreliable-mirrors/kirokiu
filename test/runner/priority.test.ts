@@ -16,30 +16,31 @@ const at = (priority: number | "fixed", ...command: string[]) => script("at-prio
 const run = (...command: string[]) => [...kirokiu, "run", "x", "--", ...command];
 const atOnce = { CI: "1" };
 
-const lower = 10;
 /** Whoever has a lower priority may go back to the ordinary one. */
 const mayGoBack = onWindows || process.getuid!() === 0;
+/** Of the runners here. What calls the tests may be a run itself, or higher than usual, as on GitHub's macOS. */
+const own = mayGoBack ? 0 : Math.max(0, priorityOf(process.pid)!);
+const lower = Math.max(10, own);
 
 describe.concurrent("the priority of a run", () => {
   test("the command and all that it starts have a lower one; the runner, the watchdog and the service don't", async () => {
     await using world = await World.open();
     const service = await world.readyService();
-    // What calls the tests may be lower itself, and so would be the runner.
-    world.spawn(onWindows ? at(0, ...run(...child("tree"))) : run(...child("tree")));
+    world.spawn(at(own, ...run(...child("tree"))));
     const { command, child: grandchild, apart } = await until("the tree", () => {
       const all = world.children();
       return all.command && all.child && all.apart && all;
     });
     const priorities = [command, grandchild, apart].map((one) => priorityOf(one!.pid));
     expect(priorities).toEqual([lower, lower, lower]);
-    expect(priorityOf(service.pid)).toBe(0);
+    expect(priorityOf(service.pid)).toBeLessThanOrEqual(own);
     const runner = world.rows()[0]!;
     // On Windows it is lower itself while it starts the command, which may be there before that is over.
-    await until("the runner's own priority", () => priorityOf(runner.pid) === 0);
+    await until("the runner's own priority", () => priorityOf(runner.pid) === own);
     if (!onWindows) {
       const table = Bun.spawnSync(["ps", "-A", "-o", "nice=,args="]).stdout.toString().split("\n");
       const watchdogs = table.filter((line) => line.includes("read group") && line.includes(` ${runner.pid} `));
-      expect(watchdogs.map((line) => parseInt(line))).toEqual([0]);
+      expect(watchdogs.map((line) => parseInt(line))).toEqual([own]);
     }
     // Linux has it once more for the whole session, if it divides the processors among them.
     const session = `/proc/${command!.pid}/autogroup`;
@@ -49,7 +50,7 @@ describe.concurrent("the priority of a run", () => {
   test("it is there from the command's first moment", async () => {
     await using world = await World.open();
     // This is the first thing that they do, and nobody waits for them.
-    const command = onWindows ? child("priority") : ["sh", "-c", "nice & wait"];
+    const command = onWindows ? child("priority") : ["sh", "-c", "ps -o nice= -p $$ & wait"];
     for (let i = 0; i < 5; i++) {
       const { stdout } = await outcome(world.spawn(run(...command), atOnce));
       expect(stdout.trim()).toBe(String(lower));
@@ -58,10 +59,10 @@ describe.concurrent("the priority of a run", () => {
 
   test("one that is lower already is never raised, and a run inside another one isn't lowered twice", async () => {
     await using world = await World.open();
-    const spawned = [at(19, ...run(...child("priority"))), run(...run(...child("priority")))];
+    const spawned = [at(19, ...run(...child("priority"))), at(own, ...run(...run(...child("priority"))))];
     const [lowest, inner] = await Promise.all(spawned.map((words) => outcome(world.spawn(words, atOnce))));
     expect(lowest).toEqual({ exitCode: 0, stdout: "19", stderr: "" });
-    expect(inner).toEqual({ exitCode: 0, stdout: "10", stderr: "" });
+    expect(inner).toEqual({ exitCode: 0, stdout: String(lower), stderr: "" });
   }, 60_000);
 
   test.if(onWindows)("the runner has its own one back right after the start, also a higher one and after a failure", async () => {
@@ -91,7 +92,7 @@ describe.concurrent("the priority of a run", () => {
           ...atOnce,
           UNTIMELY: "no-nice",
         });
-    expect(await outcome(spawned)).toEqual({ exitCode: 7, stdout: "0", stderr: "" });
+    expect(await outcome(spawned)).toEqual({ exitCode: 7, stdout: String(onWindows ? 0 : priorityOf(process.pid)), stderr: "" });
   }, 60_000);
 
   test("a service that is started from inside a run has the ordinary one, or says that it couldn't get it", async () => {
