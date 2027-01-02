@@ -162,7 +162,7 @@ function showStatement(): void {
     const counts = [running.length > 0 ? `${running.length} running` : "", waits > 0 ? `${waits} waiting` : ""].filter(Boolean);
     statement = pausedSince !== null ? ["Paused", ...counts].join(", ") : counts.join(", ") || "Nothing runs";
     const first = waiting[0];
-    if (first && first.expectedStart !== null) next = `Next is ${oneLine(first.name)}: ${startInWords(first.expectedStart, now())}.`;
+    if (first && first.expectedStart !== null) next = `First in line is ${oneLine(first.name)}: ${startInWords(first.expectedStart, now())}.`;
     else if (counts.length === 0 && (older?.holders.length ?? 0) === 0 && noticesFor(state).length === 0) {
       next = "The computer is free. Whoever comes now starts at once.";
     }
