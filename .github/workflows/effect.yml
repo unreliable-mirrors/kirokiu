@@ -35,15 +35,18 @@ jobs:
       - if: runner.os != 'Linux'
         run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts
       - if: runner.os == 'Linux'
-        run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts ../nosession/src/cli.ts
-      # Each run in a cgroup of its own, as some desktops have it for each app.
+        run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts
+      - run: bun -e 'console.log("own priority", require("os").getPriority(0))'
+      # Sessions count only outside of any other cgroup. Here an ordinary program wants all processors as well.
       - if: runner.os == 'Linux'
         run: |
-          B=$(command -v bun)
-          for copy in ../before .; do
-            sudo systemd-run --quiet --scope -p CPUWeight=100 --uid=$(id -u) env CI=1 PATH="$PATH" HOME="$HOME" $B $copy/src/cli.ts run x -- $B scripts/priority-effect.ts busy 4 > busy.txt &
-            sleep 1.5
-            echo "$copy, each in its own cgroup:"
-            sudo systemd-run --quiet --scope -p CPUWeight=100 --uid=$(id -u) $B scripts/priority-effect.ts wants-one
+          echo $$ | sudo tee /sys/fs/cgroup/cgroup.procs
+          cat /proc/self/cgroup /proc/self/autogroup
+          for round in 1 2 3; do for copy in ../before ../nosession .; do
+            CI=1 bun $copy/src/cli.ts run x -- bun scripts/priority-effect.ts busy 4 > busy.txt &
+            sleep 1
+            echo "$copy, sessions: processors of 4 for an ordinary program"
+            setsid -w sh -c 'for i in 1 2 3 4; do bun scripts/priority-effect.ts wants-one & done; wait' | awk '{ s += $1 } END { print s }'
             wait
-          done
+          done; done
+          bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../nosession/src/cli.ts
