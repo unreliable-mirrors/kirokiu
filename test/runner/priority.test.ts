@@ -24,14 +24,18 @@ describe.concurrent("the priority of a run", () => {
   test("the command and all that it starts have a lower one; the runner, the watchdog and the service don't", async () => {
     await using world = await World.open();
     const service = await world.readyService();
-    const runner = world.spawn(run(...child("tree")));
+    // What calls the tests may be lower itself, and so would be the runner.
+    world.spawn(onWindows ? at(0, ...run(...child("tree"))) : run(...child("tree")));
     const { command, child: grandchild, apart } = await until("the tree", () => {
       const all = world.children();
       return all.command && all.child && all.apart && all;
     });
     const priorities = [command, grandchild, apart].map((one) => priorityOf(one!.pid));
     expect(priorities).toEqual([lower, lower, lower]);
-    expect([runner.pid, service.pid].map(priorityOf)).toEqual([0, 0]);
+    expect(priorityOf(service.pid)).toBe(0);
+    const runner = world.rows()[0]!;
+    // On Windows it is lower itself while it starts the command, which may be there before that is over.
+    await until("the runner's own priority", () => priorityOf(runner.pid) === 0);
     if (!onWindows) {
       const table = Bun.spawnSync(["ps", "-A", "-o", "nice=,args="]).stdout.toString().split("\n");
       const watchdogs = table.filter((line) => line.includes("read group") && line.includes(` ${runner.pid} `));
@@ -64,15 +68,19 @@ describe.concurrent("the priority of a run", () => {
     const code = `
       import { getPriority, setPriority } from "node:os";
       import { atLowerPriority } from ${JSON.stringify(join(import.meta.dir, "../../src/platform/priority.ts"))};
+      import { kernel32 } from ${JSON.stringify(join(import.meta.dir, "../../src/platform/windows.ts"))};
+      const look = () => [getPriority(), kernel32().GetThreadPriority(kernel32().GetCurrentThread())];
+      const seen = [];
       for (const own of [-7, 0]) {
         setPriority(own);
-        const meanwhile = atLowerPriority(() => getPriority());
-        console.log(meanwhile, getPriority());
+        seen.push(atLowerPriority(look), look());
         try { atLowerPriority(() => { throw 0; }); } catch {}
-        console.log(getPriority());
-      }`;
+        seen.push(look());
+      }
+      console.log(JSON.stringify(seen));`;
     const { stdout } = Bun.spawnSync([process.execPath, "-e", code]);
-    expect(stdout.toString().trim().split(/\s+/).map(Number)).toEqual([10, -7, -7, 10, 0, 0]);
+    // The thread that starts the command is 2 higher within its process, which makes it an ordinary one even then.
+    expect(JSON.parse(stdout.toString())).toEqual([[10, 2], [-7, 0], [-7, 0], [10, 2], [0, 0], [0, 0]]);
   });
 
   test("if it can't be set, the run goes on with the ordinary one", async () => {

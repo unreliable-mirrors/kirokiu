@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { join } from "node:path";
 import { aloneFlags } from "../src/platform/detached.ts";
+import { beOrdinary } from "../src/platform/priority.ts";
 
 const [what = "", ...words] = process.argv.slice(2);
 const seconds = 3;
@@ -46,6 +47,8 @@ if (what === "busy") {
 }
 
 async function compare(copies: string[]): Promise<void> {
+  // What calls this may be lower, as on GitHub's Windows.
+  beOrdinary();
   const folder = mkdtempSync(join(tmpdir(), "kirokiu-effect-"));
   const processors = availableParallelism();
   // As on CI: at once, without a service.

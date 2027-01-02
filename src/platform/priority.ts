@@ -5,6 +5,7 @@
 import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { constants, getPriority, setPriority } from "node:os";
 import type { Program } from "./program.ts";
+import { kernel32 } from "./windows.ts";
 
 /** As numbers of `nice`. Windows has only classes, and for it this one means "below normal". */
 const { PRIORITY_NORMAL: ordinary, PRIORITY_BELOW_NORMAL: lower } = constants.priority;
@@ -26,14 +27,24 @@ export function beOrdinary(): void {
 /**
  * On Windows: what `start` starts gets the lower priority of this process, which has it only for that moment. The job
  * could impose one too, but on this process as well, and then no program could choose an even lower one for itself.
+ *
+ * On a full computer a lower one may have to wait for seconds, and that would hit this process in the middle of it. So
+ * this thread is raised within its process meanwhile, which comes to just the ordinary priority. Nobody inherits that.
  */
 export function atLowerPriority<Result>(start: () => Result): Result {
   const own = priorityOf(process.pid);
-  if (own === null || own >= lower || !trySet(lower)) return start();
+  if (own === null || own >= lower) return start();
+  const { GetCurrentThread, GetThreadPriority, SetThreadPriority } = kernel32();
+  const thread = GetCurrentThread();
+  const ownInProcess = GetThreadPriority(thread);
+  const highest = 2;
+  SetThreadPriority(thread, highest);
+  const isLower = trySet(lower);
   try {
     return start();
   } finally {
-    trySet(own);
+    if (isLower) trySet(own);
+    SetThreadPriority(thread, ownInProcess);
   }
 }
 
