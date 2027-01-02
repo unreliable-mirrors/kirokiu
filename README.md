@@ -344,4 +344,4 @@ The first command that needs it starts it, for this user alone. It listens only 
 `bun install`, then `bun run check` for the typecheck and all tests. Each command is one file in `src/commands/`.
 
 ## License
-[MIT](LICENSE)
+[MIT](LICENSE). The typeface of the dashboard is [Martian Mono](https://github.com/evilmartians/mono) 1.1.0 by Evil Martians, unchanged, under the [SIL Open Font License 1.1](src/page/martian-mono-license.txt).

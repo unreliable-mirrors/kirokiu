@@ -159,6 +159,7 @@ test("text that is read has a contrast of Lc 75 or more", () => {
     "ink on amber-wash",
     "ink on red-wash",
     "plane on ink",
+    "plane on statement",
     "soft on card",
     "soft on well",
     "soft on hover",

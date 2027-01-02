@@ -6,7 +6,7 @@ import { make, makeDrawing } from "./element.ts";
 import { current, periodInWords, scaleFor, shortPeriod, type Kind, type Scale } from "./figures.ts";
 
 const height = 150;
-const [widest, gap, corner] = [24, 2, 4];
+const [widest, gap] = [24, 2];
 
 export interface Series<Period> {
   /** Of the marks and their keys. */
@@ -133,8 +133,7 @@ export class Timeline<Period extends { at: number }> {
         below += value;
         // So that the smallest is still seen.
         const top = Math.min(this.#y(below), bottom - 1);
-        const round = part === parts.length - 1 ? Math.min(corner, width / 2, bottom - top) : 0;
-        const d = `M${left},${bottom}V${top + round}q0,${-round} ${round},${-round}h${width - 2 * round}q${round},0 ${round},${round}V${bottom}Z`;
+        const d = `M${left},${bottom}V${top}h${width}V${bottom}Z`;
         return makeDrawing("path", { class: `column ${name}`, d });
       });
     });

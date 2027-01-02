@@ -32,11 +32,11 @@ const digest = (text: string) => createHash("sha256").update(text).digest();
 /** Takes the same time wherever the first difference is. */
 const isSame = (one: string, other: string) => timingSafeEqual(digest(one), digest(other));
 
-/** In the two colours of page.css, which only a browser that was let in can have. */
+/** In the two colours of page.css, which only a browser that was let in can have. So is the typeface, and the system's stands in. */
 const styleOfNote =
   ":root{color-scheme:light dark;--purple:#2e002a;--mint:#01f1ab;background:light-dark(var(--mint),var(--purple));color:light-dark(var(--purple),var(--mint))}" +
   "@supports (color:color(display-p3 0 0 0)){@media (color-gamut:p3){:root{--purple:color(display-p3 0.165740309 0.0029354842 0.1630338669);--mint:color(display-p3 0.2777829368 0.9532252399 0.665967883)}}}" +
-  "body{font:1.125rem/1.6 system-ui,sans-serif;max-width:34rem;margin:20vh auto;padding:0 1.5rem}code{font-size:1.1em;font-weight:600}";
+  "body{font:1rem/1.6 ui-monospace,\"SF Mono\",Menlo,Consolas,\"DejaVu Sans Mono\",monospace;max-width:38rem;margin:20vh auto;padding:0 1.5rem}code{font:inherit;font-weight:600}";
 const hashOfNote = `'sha256-${createHash("sha256").update(styleOfNote).digest("base64")}'`;
 
 export class Pages {
@@ -89,7 +89,7 @@ export class Pages {
       if (!this.#use(searchParams.get("ticket"))) return note(401, "This link was used before, or it is too old.");
       const page = this.#world.files.get("/page/enter.html")!;
       const cookie = `${this.#cookieName}=${this.#cookie}; HttpOnly; SameSite=Strict; Path=/`;
-      return new Response(page.body.replace("{key}", this.#key), { headers: { ...this.#headers(page.type), "set-cookie": cookie } });
+      return new Response(String(page.body).replace("{key}", this.#key), { headers: { ...this.#headers(page.type), "set-cookie": cookie } });
     }
     if (!this.#hasCookie(request)) {
       return note(401, "The dashboard shows what runs on this computer, and can stop it. So a browser has to be let in first.");
@@ -112,7 +112,7 @@ export class Pages {
   #headers(type = "text/plain; charset=utf-8"): Record<string, string> {
     // Older versions of Safari don't count a WebSocket as 'self'.
     const own = `'self' ws://127.0.0.1:${this.#world.port}`;
-    const policy = `script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${own}`;
+    const policy = `script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ${own}`;
     return headers(type, `${policy}; require-trusted-types-for 'script'; trusted-types 'none'`);
   }
 

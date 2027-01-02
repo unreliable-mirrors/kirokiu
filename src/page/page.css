@@ -1,3 +1,22 @@
+/* One typeface for everything. Until it is there, or if it never comes, one of the system's stands in. Its letters are
+   made a little smaller than they are, and then as wide as those, so that no line breaks elsewhere when it arrives. Its
+   licence lies beside it. */
+@font-face {
+  font-family: "Martian Mono";
+  src: url("/page/martian-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-stretch: 75% 112.5%;
+  size-adjust: 92.6%;
+  font-display: swap;
+}
+
+/* What Windows has is narrower. */
+@font-face {
+  font-family: "Stand-in";
+  src: local("Consolas");
+  size-adjust: 109.5%;
+}
+
 /* Two colours that a person chose, an almost black purple and a mint: light is purple on mint, and dark is mint on
    purple. Both meet unmixed in the statement on the page. All else is made from them, except what warns. Cards are far
    paler than the mint, as it tires behind a table of numbers.
@@ -40,9 +59,10 @@
   --lost-pale: light-dark(#e69052, #c98e68);
   --even: light-dark(#72857b, #a3bec1);
 
-  --shade: 0 1px 2px light-dark(#2e002a1a, transparent), 0 6px 20px light-dark(#2e002a14, transparent);
   --veil: light-dark(#2e002a99, #140012b3);
-  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  /* Around a pane. */
+  --frame: light-dark(color-mix(in oklab, var(--purple) 75%, var(--mint)), color-mix(in oklab, var(--purple) 55%, var(--kept)));
+  --face: "Martian Mono", ui-monospace, "SF Mono", Menlo, "Stand-in", "DejaVu Sans Mono", monospace;
 }
 
 /* The same where the screen shows more. The first two are as they were chosen. */
@@ -73,7 +93,10 @@
 body {
   background: var(--plane);
   color: var(--ink);
-  font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 300 0.9375rem/1.5 var(--face);
+  font-stretch: 87.5%;
+  /* Letters stand as they were printed, "->" too. */
+  font-variant-ligatures: none;
   max-width: 90rem;
   margin-inline: auto;
   padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 4rem;
@@ -86,24 +109,37 @@ ol {
   padding: 0;
 }
 
+/* Labels. Small capitals are drawn from the letters as they are, so copying and screen readers still get those. The
+   capitals are 0.7 of the size. */
 h2 {
-  font-size: 1.125rem;
-  font-weight: 650;
+  font-size: 1.2rem;
+  line-height: 1.25;
+  font-weight: 600;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
+}
+
+code,
+pre {
+  font-family: inherit;
 }
 
 i {
   font-style: normal;
 }
 
+b {
+  font-weight: 600;
+}
+
 /* Buttons */
 
 button {
   font: inherit;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--base);
-  border-radius: 0.5rem;
   padding: 0.4rem 0.85rem;
   white-space: nowrap;
   cursor: pointer;
@@ -153,9 +189,8 @@ button.danger.sure:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: 1.125rem;
+  font-weight: 600;
 }
 
 .link {
@@ -167,9 +202,8 @@ button.danger.sure:not(:disabled) {
 }
 
 .dot {
-  width: 0.65rem;
-  height: 0.65rem;
-  border-radius: 50%;
+  width: 0.6rem;
+  height: 0.6rem;
   border: 2px solid var(--soft-on-plane);
 }
 
@@ -188,23 +222,17 @@ nav a {
   font-weight: 600;
   text-decoration: none;
   padding: 0.3rem 0.75rem;
-  border-radius: 0.5rem;
 }
 
 nav a:hover {
-  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
 }
 
+/* As a terminal shows what is chosen. */
 nav [aria-current] {
-  color: var(--ink);
-  background: var(--card);
-  box-shadow: var(--shade);
-}
-
-/* The name of a sort may be long. */
-h1.of-sort {
-  font-size: clamp(2rem, 4.5vw, 3.25rem);
-  line-height: 1.1;
+  color: var(--plane);
+  background: var(--statement);
 }
 
 h1:focus {
@@ -213,18 +241,41 @@ h1:focus {
 
 h1 {
   color: var(--statement);
-  font-size: clamp(2.5rem, 7.5vw, 5.5rem);
-  line-height: 1.02;
-  font-weight: 680;
-  letter-spacing: -0.035em;
-  margin-top: clamp(1rem, 2vw, 1.5rem);
+  position: relative;
+  font-size: clamp(2.125rem, 6vw, 4.5rem);
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  margin-top: clamp(1.25rem, 2.5vw, 2rem);
+  padding-left: 1.1em;
+  /* So that a number stays with its word. */
+  text-wrap: balance;
+}
+
+/* A prompt before it and a cursor behind. Neither is text, and the cursor stays still. */
+h1::before {
+  content: ">" / "";
+  position: absolute;
+  left: 0;
+}
+
+h1::after {
+  content: "" / "";
+  /* Room within the line and not a box of its own, which could go to the next line alone. */
+  padding-left: 0.7em;
+  background: linear-gradient(currentColor 0 0) right 45% / 0.5em 0.9em no-repeat;
+}
+
+/* The name of a sort may be long. */
+h1.of-sort {
+  font-size: clamp(1.75rem, 3.5vw, 2.75rem);
 }
 
 .next {
-  font-size: clamp(1.05rem, 1.8vw, 1.5rem);
+  font-size: clamp(0.9375rem, 1.4vw, 1.125rem);
   color: var(--soft-on-plane);
   margin-top: 0.6rem;
-  min-height: 1.45em;
+  min-height: 1.5em;
 }
 
 #notices {
@@ -234,9 +285,8 @@ h1 {
 }
 
 #notices p {
-  border-radius: 0.75rem;
   padding: 0.8rem 1rem 0.8rem 3rem;
-  font-size: 1.0625rem;
+  border: 1px solid var(--frame);
   background: var(--wash);
   position: relative;
 }
@@ -245,13 +295,12 @@ h1 {
   content: "i";
   position: absolute;
   left: 1rem;
-  top: 0.85rem;
+  top: 0.8rem;
   width: 1.35rem;
   height: 1.35rem;
-  border-radius: 50%;
   background: var(--work);
   color: var(--on-strong);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.95rem;
   line-height: 1.35rem;
   text-align: center;
@@ -286,6 +335,12 @@ h1 {
   color: var(--red-text);
 }
 
+/* Only a line is left of the cursor. */
+.old h1::after {
+  background-position: right 80%;
+  background-size: 0.5em 0.1em;
+}
+
 /* The computer */
 
 .computer {
@@ -295,34 +350,39 @@ h1 {
   margin-top: 1.5rem;
 }
 
-.card {
+.card,
+.runs {
   background: var(--card);
-  border-radius: 1rem;
-  box-shadow: var(--shade);
+  border: 1px solid var(--frame);
+}
+
+.card {
   padding: 1.1rem 1.25rem;
   min-width: 0;
 }
 
 .figure {
   color: var(--soft);
-  font-size: 1.125rem;
 }
 
 .figure strong {
   color: var(--ink);
-  font-size: 2.75rem;
-  line-height: 1.15;
-  font-weight: 660;
-  letter-spacing: -0.03em;
+  font-size: 2.5rem;
+  line-height: 1.25;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+/* Even blocks. The last one is cut where the value ends, so they say as much as a whole bar. */
+.meter,
+.track {
+  display: flex;
+  height: 0.75rem;
+  background: var(--track);
+  mask: repeating-linear-gradient(90deg, black 0 5px, transparent 5px 6px);
 }
 
 .meter {
-  display: flex;
-  gap: 2px;
-  height: 0.75rem;
-  border-radius: 0.375rem;
-  background: var(--track);
-  overflow: hidden;
   margin-top: 0.4rem;
 }
 
@@ -353,17 +413,15 @@ i.free {
 .legend i,
 .tip i {
   display: inline-block;
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 0.2rem;
+  width: 0.6rem;
+  height: 0.6rem;
   margin-right: 0.4rem;
 }
 
 .legend b,
 .tip b {
   color: var(--ink);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .plot,
@@ -381,13 +439,11 @@ i.free {
   font-size: 0.8125rem;
   line-height: 1;
   color: var(--soft);
-  font-variant-numeric: tabular-nums;
 }
 
 .plot {
   position: relative;
   margin: 1rem 0 0 2.25rem;
-  border-radius: 2px;
   touch-action: pan-y;
 }
 
@@ -416,9 +472,8 @@ i.free {
 .plot path.line {
   fill: none;
   stroke: var(--work);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  stroke-linecap: round;
+  stroke-width: 1.5;
+  stroke-linejoin: bevel;
 }
 
 .cross {
@@ -436,7 +491,6 @@ i.free {
   display: grid;
   gap: 0.1rem;
   padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
   background: var(--card);
   border: 1px solid var(--base);
   font-size: 0.875rem;
@@ -481,7 +535,6 @@ summary {
 table {
   border-collapse: collapse;
   width: 100%;
-  font-variant-numeric: tabular-nums;
 }
 
 th,
@@ -505,18 +558,25 @@ main section + section {
 main h2 .count {
   color: var(--soft-on-plane);
   font-weight: 500;
-  margin-left: 0.25rem;
 }
 
+/* The line goes on to the end, as above a pane. */
 section > h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--statement);
   font-size: 1.5rem;
-  letter-spacing: -0.015em;
+}
+
+section > h2::after {
+  content: "" / "";
+  flex: 1;
+  border-top: 1px solid;
+  opacity: 0.4;
 }
 
 .runs {
-  background: var(--card);
-  border-radius: 1rem;
-  box-shadow: var(--shade);
   margin-top: 0.75rem;
 }
 
@@ -541,32 +601,20 @@ section > h2 {
   background: var(--hover);
 }
 
-.runs > li:first-child {
-  border-radius: 1rem 1rem 0 0;
-}
-
-.runs > li:last-child {
-  border-radius: 0 0 1rem 1rem;
-}
-
-.runs > li:only-child {
-  border-radius: 1rem;
-}
-
 h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 0.6rem;
-  font-size: 1.3125rem;
-  line-height: 1.25;
+  font-size: 1.125rem;
+  line-height: 1.35;
 }
 
 .name {
   border: 0;
   padding: 0;
   background: none;
-  font-weight: 650;
+  font-weight: 600;
   text-align: left;
   white-space: normal;
 }
@@ -596,7 +644,6 @@ h3 {
   font-weight: 600;
   line-height: 1;
   padding: 0.25rem 0.5rem;
-  border-radius: 1rem;
   border: 1px solid var(--base);
   color: var(--soft);
 }
@@ -609,31 +656,24 @@ h3 {
 
 .who p b {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .folder {
-  font: 0.8125rem/1.5 var(--mono);
+  font-size: 0.8125rem;
   color: var(--soft);
 }
 
 .progress .time {
-  font-size: 1.125rem;
   color: var(--soft);
 }
 
 .progress .time b {
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .track {
-  display: flex;
-  gap: 2px;
-  height: 0.75rem;
-  border-radius: 0.375rem;
-  background: var(--track);
-  overflow: hidden;
   margin: 0.35rem 0;
 }
 
@@ -660,13 +700,11 @@ h3 {
 
 .use b {
   color: var(--ink);
-  font-size: 1.125rem;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .bar {
   height: 0.25rem;
-  border-radius: 0.125rem;
   background: var(--track);
   overflow: hidden;
 }
@@ -686,7 +724,6 @@ h3 {
 
 .flags li {
   background: var(--amber-wash);
-  border-radius: 0.5rem;
   padding: 0.3rem 0.7rem;
 }
 
@@ -696,10 +733,9 @@ h3 {
   width: 1.15rem;
   height: 1.15rem;
   margin-right: 0.5rem;
-  border-radius: 50%;
   background: var(--amber);
   color: var(--on-amber);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.85rem;
   line-height: 1.15rem;
   text-align: center;
@@ -711,40 +747,45 @@ h3 {
 }
 
 .runs.waiting > li {
-  grid-template-columns: 3.25rem minmax(0, 5fr) minmax(0, 6fr) auto;
+  grid-template-columns: 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto;
 }
 
 .place {
-  font-size: 2.5rem;
+  font-size: 2rem;
   line-height: 1;
-  font-weight: 660;
+  font-weight: 500;
   letter-spacing: -0.04em;
   /* Of three digits the last one reaches into the gap, and not into the next line. */
   white-space: nowrap;
 }
 
 .start {
-  font-size: 1.125rem;
   font-weight: 600;
 }
 
 .nothing {
   color: var(--soft-on-plane);
   margin-top: 0.5rem;
-  font-size: 1.125rem;
 }
 
 .card .nothing {
   color: var(--soft);
 }
 
-/* One run, and the question before it is stopped */
+/* One run, and the question before it is stopped. Their headings hold names, so they aren't labels. */
 
 dialog {
   color: inherit;
   background: var(--card);
-  border: 0;
+  border: 1px solid var(--frame);
   padding: 0;
+}
+
+dialog h2 {
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-variant-caps: normal;
+  letter-spacing: normal;
 }
 
 dialog::backdrop {
@@ -757,6 +798,7 @@ dialog::backdrop {
   max-width: none;
   max-height: none;
   margin: 0 0 0 auto;
+  border-width: 0 0 0 1px;
 }
 
 .sheet[open] {
@@ -777,23 +819,18 @@ dialog::backdrop {
 
 .sheet header h2 {
   flex: 1;
-  font-size: 1.625rem;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
 }
 
 .state {
-  font-size: 1.125rem;
   margin-top: 0.4rem;
 }
 
 .state::before {
   content: "";
   display: inline-block;
-  width: 0.65rem;
-  height: 0.65rem;
+  width: 0.4rem;
+  height: 0.4rem;
   margin-right: 0.5rem;
-  border-radius: 50%;
   border: 2px solid var(--soft);
 }
 
@@ -813,7 +850,7 @@ dl {
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.1rem 1rem;
   margin: 0.75rem 0 1rem;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   max-height: 30vh;
   overflow: auto;
 }
@@ -823,7 +860,6 @@ dt {
 }
 
 dd {
-  font-family: var(--mono);
   font-size: 0.875rem;
   line-height: 1.55;
 }
@@ -850,7 +886,8 @@ pre {
   flex: 1;
   overflow: auto;
   padding: 1rem 1.25rem;
-  font: 0.875rem/1.55 var(--mono);
+  font-size: 0.875rem;
+  line-height: 1.55;
   white-space: pre-wrap;
   tab-size: 4;
 }
@@ -864,13 +901,11 @@ pre:focus-visible {
   position: absolute;
   right: 1.5rem;
   bottom: 1rem;
-  box-shadow: var(--shade);
 }
 
 .confirm {
   width: min(34rem, calc(100% - 2rem));
   margin: auto;
-  border-radius: 1rem;
 }
 
 .confirm[open] {
@@ -879,14 +914,8 @@ pre:focus-visible {
   padding: 1.5rem;
 }
 
-.confirm h2 {
-  font-size: 1.625rem;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-}
-
 .confirm .which {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .confirm .acts {
@@ -898,7 +927,6 @@ pre:focus-visible {
   inset: auto auto 1.5rem 50%;
   translate: -50% 0;
   border: 0;
-  border-radius: 0.75rem;
   padding: 0.75rem 1.25rem;
   background: var(--ink);
   color: var(--plane);
@@ -924,12 +952,13 @@ pre:focus-visible {
 
 select {
   font: inherit;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--base);
-  border-radius: 0.5rem;
-  padding: 0.4rem 0.5rem;
+  padding: 0 0.5rem;
+  /* As high as a button, whatever the typeface. */
+  height: 2.35rem;
   max-width: 15rem;
   text-overflow: ellipsis;
 }
@@ -953,14 +982,14 @@ main {
 }
 
 .back::before {
-  content: "← ";
+  content: "← " / "";
   color: var(--soft-on-plane);
 }
 
 .back a,
 .sorts a {
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
   text-underline-offset: 0.2em;
   text-decoration-color: var(--base);
 }
@@ -1020,7 +1049,6 @@ main {
 /* The key of a line, and of a value beside the pointer. */
 i.key {
   height: 0.2rem;
-  border-radius: 0.1rem;
   vertical-align: middle;
 }
 
@@ -1076,6 +1104,7 @@ circle.real {
 }
 
 .wide {
+  font-size: 0.875rem;
   overflow-x: auto;
   margin-top: 0.75rem;
   padding: 0.5rem 0.75rem;
@@ -1095,12 +1124,12 @@ circle.real {
 
 .wide thead th {
   color: var(--soft);
-  font-weight: 550;
-  font-size: 0.9375rem;
+  font-weight: 500;
+  font-size: 0.875rem;
 }
 
 .wide tbody th {
-  font-weight: 400;
+  font-weight: inherit;
 }
 
 .wide tbody tr:last-child > * {
@@ -1138,21 +1167,21 @@ circle.real {
 
 .sorts [aria-sort] button {
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .sorts [aria-sort="descending"] button::after {
-  content: " ↓";
+  content: " ↓" / "";
 }
 
 .sorts [aria-sort="ascending"] button::after {
-  content: " ↑";
+  content: " ↑" / "";
 }
 
 .sorts .project {
   display: block;
   color: var(--soft);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
 .sorts .bar {
@@ -1164,6 +1193,16 @@ circle.real {
 .share,
 .unknown {
   color: var(--soft);
+}
+
+/* So that its eleven columns fit in a window of 1280. */
+.last,
+.wide .last thead th {
+  font-size: 0.8125rem;
+}
+
+.wide .last :is(th, td) {
+  padding-inline: 0.5rem;
 }
 
 .last td:nth-child(3),
@@ -1185,7 +1224,6 @@ circle.real {
 }
 
 .last .state {
-  font-size: inherit;
   margin: 0;
 }
 
@@ -1194,7 +1232,7 @@ circle.real {
 }
 
 .small {
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
 .expected.card {
@@ -1222,7 +1260,6 @@ circle.real {
   display: flex;
   gap: 2px;
   height: 0.75rem;
-  border-radius: 0.375rem;
   overflow: hidden;
 }
 
@@ -1239,15 +1276,16 @@ circle.real {
 
 .tiles li {
   display: grid;
+  align-content: start;
   color: var(--soft);
 }
 
 .tiles strong {
   color: var(--ink);
-  font-size: 2rem;
-  line-height: 1.25;
-  font-weight: 660;
-  letter-spacing: -0.025em;
+  font-size: 1.75rem;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.04em;
 }
 
 .tiles small {
@@ -1280,6 +1318,10 @@ circle.real {
 }
 
 @media (max-width: 36rem) {
+  section > h2 {
+    font-size: 1.3rem;
+  }
+
   .tiles {
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
@@ -1287,7 +1329,6 @@ circle.real {
 
   .tiles li {
     padding: 0.8rem 1rem;
-    align-content: start;
   }
 
   .tiles strong {
@@ -1305,7 +1346,7 @@ circle.real {
 
   .wide.card {
     margin-inline: -1rem;
-    border-radius: 0;
+    border-inline: 0;
     padding-inline: 1rem;
   }
 
@@ -1335,7 +1376,9 @@ circle.real {
   }
 
   .uses {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 3fr 2fr;
+    column-gap: 0.75rem;
+    align-items: end;
   }
 
   .runs.waiting > li {

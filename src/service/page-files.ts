@@ -10,10 +10,11 @@ const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
 };
 
 export interface PageFile {
-  body: string;
+  body: string | Uint8Array<ArrayBuffer>;
   type: string;
 }
 
@@ -28,8 +29,10 @@ export function readPageFiles(): Map<string, PageFile> {
   for (const path of ["words.ts", ...readdirSync(join(source, "page")).map((name) => `page/${name}`)]) {
     const type = types[extname(path)];
     if (!type) continue;
-    const text = readFileSync(join(source, path), "utf8");
-    files.set(`/${path}`, { type, body: path.endsWith(".ts") ? transpiler.transformSync(text) : text });
+    const bytes = readFileSync(join(source, path));
+    const isText = !type.startsWith("font/");
+    const body = path.endsWith(".ts") ? transpiler.transformSync(bytes.toString()) : isText ? bytes.toString() : new Uint8Array(bytes);
+    files.set(`/${path}`, { type, body });
   }
   return files;
 }

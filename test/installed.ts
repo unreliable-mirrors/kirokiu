@@ -130,7 +130,7 @@ process.exit(44);\n`,
         const link = call(["open", "--link"]).stdout.trim();
         const entered = await fetch(link);
         const headers = { cookie: entered.headers.get("set-cookie")!.split(";")[0]! };
-        for (const path of ["/", "/words.ts", "/page/now.ts", "/page/chart.ts", "/page/page.css", "/page/icon.svg"]) {
+        for (const path of ["/", "/words.ts", "/page/now.ts", "/page/chart.ts", "/page/page.css", "/page/martian-mono.woff2", "/page/icon.svg"]) {
           const { status } = await fetch(new URL(path, link), { headers });
           same(`the dashboard, ${path}`, status, 200);
         }

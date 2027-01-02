@@ -130,18 +130,32 @@ test("every answer to a browser forbids scripts from elsewhere, frames, and tell
     expect(policy).toStartWith("default-src 'none'; ");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).not.toMatch(/unsafe|\*|https?:/);
+    expect(policy.match(/font-src [^;]*/)?.[0] ?? "none").toBeOneOf(["font-src 'self'", "none"]);
   }
 });
 
 test("the page loads nothing from the internet, and has no way to read text as HTML", () => {
   const served = readPageFiles();
-  for (const [path, { body }] of served) {
+  for (const [path, { type, body: given }] of served) {
+    if (type === "font/woff2") continue;
+    const body = String(given);
     const elsewhere = [...body.matchAll(/(?:https?:)?\/\/[\w.-]+\.\w+[^\s"']*/g)].map(([link]) => link);
     expect({ path, elsewhere: elsewhere.filter((link) => !link.startsWith("http://www.w3.org/2000/svg")) }).toEqual({ path, elsewhere: [] });
     expect(body).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|setHTML|createContextualFragment|\beval\b|new Function|srcdoc/);
     for (const [, from] of body.matchAll(/(?:from|import)\s*"([^"]+)"/g)) expect([...served.keys()]).toContain(new URL(from!, `http://x${path}`).pathname);
     for (const [, from] of body.matchAll(/(?:src|href)="(\/[^"]+)"/g)) expect([...served.keys(), ...views]).toContain(from!);
   }
+});
+
+test("the typeface comes with the page, whole and only for a browser that was let in", async () => {
+  const [path, font] = [...readPageFiles()].find(([, { type }]) => type === "font/woff2")!;
+  const answer = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { cookie: pass.cookie } });
+  expect(answer.headers.get("content-type")).toBe("font/woff2");
+  expect(Buffer.from(await answer.arrayBuffer()).equals(Buffer.from(font.body as Uint8Array))).toBeTrue();
+  expect((await ask(port, path)).status).toBe(401);
+  // Each page asks for it before its stylesheet does, and the licence has to go along.
+  for (const page of ["now", "history"]) expect(String(readPageFiles().get(`/page/${page}.html`)!.body)).toContain(`rel="preload" href="${path}"`);
+  expect(await Bun.file(new URL(`../../src${path.replace(".woff2", "-license.txt")}`, import.meta.url)).text()).toContain("SIL OPEN FONT LICENSE");
 });
 
 test("a person can stop a run: its runner hears it, and the run counts as running until that has ended it", async () => {
