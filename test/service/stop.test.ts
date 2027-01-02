@@ -7,10 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDetached } from "../../src/platform/detached.ts";
 import { lives, startOf, thisProcess } from "../../src/platform/process.ts";
-import { isServiceOf, NoAnswer, Service } from "../../src/service/client.ts";
+import { isServiceOf, NoAnswer, NoService, Service } from "../../src/service/client.ts";
 import { readLiveService, writeServiceInfo, type ServiceInfo } from "../../src/service/files.ts";
 import { stopService } from "../../src/service/stop.ts";
+import { Turn } from "../../src/service/turn.ts";
 import { hangFile, hangsFile } from "./hang.ts";
+import { request } from "./request.ts";
 import { listener, until, World } from "./world.ts";
 
 const script = join(import.meta.dir, "main.ts");
@@ -104,9 +106,11 @@ describe.concurrent("service stop", () => {
     await using world = await World.open();
     const info = await startIn(world);
     await hang(world);
-    const { exitCode, error } = await world.runner().fails();
-    expect(exitCode).toBe(69);
-    expect(error).toContain("no answer for 3 seconds");
+    // With less patience than usual, so that it asks only once.
+    const turn = new Turn(request(), { home: world.home, script, waitMs: 100 });
+    const error = await turn.granted.catch((error: Error) => error);
+    expect(error).toBeInstanceOf(NoService);
+    expect(String(error)).toContain("no answer for 3 seconds");
     expect(lives(info)).toBe(true);
   }, 60_000);
 });
