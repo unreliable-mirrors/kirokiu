@@ -11,7 +11,8 @@ interface Conversation {
 }
 
 /** False if something should have been changed and couldn't be. What somebody has said no to is fine. */
-export function runPlan({ changes, troubles }: Plan, { ask, isUndo, say }: Conversation): boolean {
+export function runPlan({ command, scope, changes, troubles }: Plan, { ask, isUndo, say }: Conversation): boolean {
+  if (scope) say(`${scope}\n`);
   let isDone = troubles.length === 0;
   for (const [i, { file, why, lines, make }] of changes.entries()) {
     say(`${i + 1} of ${changes.length}: ${file}\n${why}\n${lines.map((line) => `    ${line}`).join("\n")}`);
@@ -28,12 +29,12 @@ export function runPlan({ changes, troubles }: Plan, { ask, isUndo, say }: Conve
       }
     }
   }
-  for (const trouble of troubles) say(`Left alone: ${trouble}\nRepair it, and call kirokiu setup again.\n`);
+  for (const trouble of troubles) say(`Left alone: ${trouble}\nRepair it, and call ${command} again.\n`);
   if (changes.length === 0 && troubles.length === 0) {
     say(isUndo ? "There is nothing to take back." : "Everything is set up already. Nothing was changed.");
   }
   if (changes.length > 0 && !ask) {
-    say(`Nothing was changed, as there is no terminal to ask on. To make ${changes.length === 1 ? "this change" : "these changes"}: kirokiu setup ${isUndo ? "--undo " : ""}--yes`);
+    say(`Nothing was changed, as there is no terminal to ask on. To make ${changes.length === 1 ? "this change" : "these changes"}: ${command} --yes`);
     return false;
   }
   return isDone;

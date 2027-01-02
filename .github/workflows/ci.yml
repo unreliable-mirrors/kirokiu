@@ -84,7 +84,12 @@ jobs:
         run: |
           kirokiu setup --yes
           kirokiu doctor
+          test ! -e ~/.claude/CLAUDE.md
+          grep -q SubagentStart ~/.claude/settings.json
+          kirokiu setup --all-projects --yes
+          kirokiu doctor
           test "$(cat ~/.claude/CLAUDE.md)" = "@~/.kirokiu/kirokiu-rules.md"
+          if grep -q SubagentStart ~/.claude/settings.json; then exit 1; fi
           kirokiu setup --undo --yes
           test ! -e ~/.claude/CLAUDE.md
           test ! -e ~/.claude/settings.json

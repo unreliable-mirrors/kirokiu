@@ -29,7 +29,9 @@ kirokiu wait 42                      # ends when it does, with its exit code
 kirokiu stats                        # what each sort of run costs
 ```
 
-The first run waits for about 10 seconds, as a service that has just started lets nobody go. Then tell each project [what is heavy in it](#in-a-project), and give it [the launcher](#the-launcher).
+The first run waits for about 10 seconds, as a service that has just started lets nobody go.
+
+**Kirokiu concerns only the projects that join:** each one does so with [a `kirokiu.json`](#in-a-project) that says what is heavy in it. In all others agents work as if it weren't installed. You can also [choose every project](#every-project).
 
 ### Updating it
 ```sh
@@ -38,6 +40,7 @@ bun update -g kirokiu
 
 - **You can do it at any time:** what runs goes on, what waits keeps its place, and the next command starts the new service.
 - **Installing it again changes nothing,** as Bun keeps the version that it has. And GitHub may take a minute to hand out a new one.
+- **Was it set up before projects could join one by one?** Then the rules still count in every project. Call `kirokiu setup` once more to change that.
 - **There is no way back to an older version** with the same `~/.kirokiu/`: an older one may not know a newer database or setting, and says so.
 
 ### Removing it
@@ -87,20 +90,36 @@ While something runs, the service asks the system not to go to sleep by itself, 
 ## Setting up a computer
 `kirokiu setup` shows each change exactly and asks before it makes it. Without a terminal to ask on it changes nothing, unless you give `--yes`.
 
-- **One line in `~/.claude/CLAUDE.md`:** `@~/.kirokiu/kirokiu-rules.md`. Through it agents get [the rules](SOP.md), about 500 tokens in each session.
-- **A hook in `~/.claude/settings.json`** that Claude Code calls before each shell command. It stops those that [`kirokiu.json`](#kirokiujson) of the repo lists as heavy.
+- **A hook in `~/.claude/settings.json`.** Claude Code calls it before each shell command, and it stops those that [`kirokiu.json`](#kirokiujson) of the repo lists as heavy. It is also called when a session or a subagent starts, and gives it [the rules](SOP.md), about 500 tokens, if the project has a `kirokiu.json`.
 - **`"bridge": true`,** only if the folder of [the older queue](#the-older-queue) is there.
 
-Nothing else in these files changes, not even a space, and calling it again changes nothing. Each file is first kept in `~/.kirokiu/backups/`. One that can't be changed safely, such as broken JSON or a read-only file, is left alone and named. With `CLAUDE_CONFIG_DIR` set, that folder counts instead of `~/.claude`.
+Nothing else in these files changes, not even a space, and calling it again changes nothing. Each file is first kept in `~/.kirokiu/backups/`. One that can't be changed safely, such as broken JSON or a read-only file, is left alone and named. With `CLAUDE_CONFIG_DIR` set, that folder counts instead of `~/.claude`. Sessions that are open already may not get the rules: start them again.
 
 - **The rules and the hook are copies** in `~/.kirokiu/`, so don't edit them: the service renews them when it starts, and after an update the next run starts a new one.
 - **`kirokiu setup --undo`** takes back only what setup changed, also if you have edited the files since.
 - **`kirokiu doctor`** checks Bun, `PATH`, the folder, the service, its port, whether the computer stays awake, the rules, the hook, the bridge and the `kirokiu.json` of the repo you are in. It says for each how to repair it, changes nothing, and ends with 1 if something is wrong.
-- **Subagents** get `CLAUDE.md` too, as Claude Code's documentation has it, but not those of the kinds Explore and Plan. The hook is there for them all.
+
+### Every project
+`kirokiu setup --all-projects` gives agents the rules in every project on the computer, also without a `kirokiu.json`. Instead of the hook it is then one line in `~/.claude/CLAUDE.md` that gives them: `@~/.kirokiu/kirokiu-rules.md`. `kirokiu setup` changes it back, and `kirokiu doctor` says which of the two is set.
+
+| | Only projects that join | Every project |
+|---|---|---|
+| **Heavy work of other projects** | runs outside the queue, at any time. Kirokiu doesn't know of it, and only sees that less memory is free | asks for its turn, as far as agents follow the rules |
+| **If kirokiu doesn't work** | agents stop only in the projects that joined | agents stop before heavy work everywhere, as the rules say |
+| **Tokens** | about 500 for each session and subagent in those projects | about 500 in every session |
+| **Subagents of the kinds Explore and Plan** | get the rules | don't, as Claude Code gives them no `CLAUDE.md` |
+
+Commands are stopped only where a `kirokiu.json` lists them, with both.
 
 ## In a project
+**A project joins with a `kirokiu.json`** in its folder, and leaves when that is deleted. It needs no copy of the rules. Commit the file, so that worktrees and other computers have it too.
+
+- **It counts for the whole repo,** also for an agent that starts in a folder inside it.
+- **An agent that starts in the folder that holds your repos** gets the rules too if one right below has joined, with the names of those that have. This isn't so in your user's own folder and at the root of a disk.
+- **An agent that goes to such a project later** doesn't get them, but what is listed as heavy is stopped there all the same, with what to write instead.
+
 ### kirokiu.json
-In the folder of the repo, the commands that must not start without a turn:
+The commands that must not start without a turn:
 
 ```json
 { "heavy": ["bun test", "bun run simulate *"] }
@@ -108,6 +127,7 @@ In the folder of the repo, the commands that must not start without a turn:
 
 An agent that starts one of them gets it back with what to write instead, such as `cd app && kirokiu run test -- bun test`.
 
+- **`{ "heavy": [] }`** is enough to join. Agents then get the rules, and nothing is stopped.
 - **Scripts that already call kirokiu don't belong in the list,** nor those that use the launcher: they ask for their turn by themselves. List what is behind them.
 - **Options make no difference,** wherever they stand: `bun test --bail` is stopped too. **A name or a file behind it does:** `bun test one.test.ts` is only a part, and starts at once. With ` *` at its end, a command is heavy whatever follows.
 - **It is found** behind `cd x &&`, `;`, pipes, variables, `timeout`, `$(...)`, in blocks and loops, and in `bash -c "..."`, `cmd /c` and `powershell -Command`. In a commit message, an `echo`, a `grep` or a comment it is only text.

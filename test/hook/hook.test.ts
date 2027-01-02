@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { answerTo, findProjectFile, instead, isHeavy, parseProject, type Shell } from "../../src/hook/kirokiu-hook.ts";
+import { dirname, join, parse } from "node:path";
+import { answerTo, findProjectFile, instead, isHeavy, parseProject, projectFiles, rulesFor, type Shell } from "../../src/hook/kirokiu-hook.ts";
 import { hookName, writeCopy } from "../../src/setup/copies.ts";
 import { hookHandler } from "../../src/setup/hook-entry.ts";
 
@@ -186,6 +186,47 @@ describe("mistakes in kirokiu.json are named, and what is right still counts", (
   });
 });
 
+describe("who gets the rules when it starts", () => {
+  const sop = readFileSync(join(import.meta.dir, "../../SOP.md"), "utf8");
+  write("many/one/kirokiu.json", '{ "heavy": [] }');
+  write("many/two/kirokiu.json", "broken");
+  write("many/three/README.md", "");
+  write("many/four/deep/kirokiu.json", '{ "heavy": [] }');
+  // A worktree has a file there.
+  write("many/tree/.git", "gitdir: elsewhere");
+  write("many/tree/kirokiu.json", '{ "heavy": [] }');
+  const many = join(folder, "many");
+
+  test("in a folder that holds projects it is those right below that take part, and they are named", () => {
+    const files = ["one", "tree", "two"].map((name) => join(many, name, "kirokiu.json"));
+    expect(projectFiles(many)).toEqual(files);
+    for (const file of files) expect(rulesFor(many, () => sop)).toContain(`- ${file}\n`);
+    expect(projectFiles(join(many, "tree"))).toEqual([files[1]!]);
+    expect(projectFiles(join(many, "three"))).toEqual([]);
+  });
+
+  test("below the user's own folder and the root nothing is looked for", () => {
+    expect(projectFiles(many, many)).toEqual([]);
+    expect(projectFiles(parse(folder).root)).toEqual([]);
+  });
+
+  test("the rules are only read where they are needed", () => {
+    const fail = () => {
+      throw new Error("Nobody asked for them");
+    };
+    expect(rulesFor(join(many, "three"), fail)).toBe("");
+  });
+
+  // Claude Code gives agents only the first 2,000 characters of what is longer.
+  test("they stay below 10,000 characters, however many projects there are", () => {
+    for (let i = 0; i < 60; i++) write(`crowd/${"x".repeat(60)}${i}/kirokiu.json`, "{}");
+    const said = rulesFor(join(folder, "crowd"), () => sop);
+    expect(said).toContain("- and 40 more\n");
+    expect(said).toEndWith(sop);
+    expect(said.length).toBeLessThan(10_000);
+  });
+});
+
 describe("as Claude Code calls it", () => {
   const script = join(import.meta.dir, "../../src/hook/kirokiu-hook.ts");
   const input = (command: unknown, cwd: unknown = repo, tool_name = "Bash") =>
@@ -260,9 +301,13 @@ describe("as Claude Code calls it", () => {
     expect(answerTo(input("echo \\\"; bun test", repo, "Bash"), {})).not.toBe("");
   });
 
+  test("without the rules beside it, a session starts as if nothing were there", () => {
+    expect(call(JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: repo }))).toEqual(silent);
+  });
+
   // So that setup can copy it, and because each import is time that every shell command waits.
   test("it is one file, and imports only what Bun has built in", () => {
     const imports = [...readFileSync(script, "utf8").matchAll(/^import .* from "(.*)";$/gm)].map(([, from]) => from);
-    expect(imports).toEqual(["node:fs", "node:path"]);
+    expect(imports).toEqual(["node:fs", "node:os", "node:path"]);
   });
 });

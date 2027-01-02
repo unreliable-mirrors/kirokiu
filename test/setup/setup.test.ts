@@ -25,44 +25,140 @@ const others = {
 };
 
 describe("setup on an empty computer", () => {
-  test("adds the import, the hook and what they lead to, and undo leaves nothing but the backups", () => {
+  const handlerIn = (home: string) => ({
+    type: "command",
+    command: expect.stringMatching(/bun(\.exe)?$/),
+    args: [...aloneFlags, join(home, "kirokiu-hook.ts")],
+    timeout: 10,
+    onFailure: "continue",
+  });
+
+  test("adds the hook for commands and for what starts, and what it needs, and undo leaves nothing but the backups", () => {
     using computer = new Computer();
     const { memory, settings, places } = computer;
-    expect(computer.setup()).toMatchObject({ isDone: true, changes: 2 });
+    expect(computer.setup()).toMatchObject({ isDone: true, changes: 1 });
+
+    expect(computer.read(memory)).toBeNull();
+    expect(computer.read(join(places.home, "kirokiu-rules.md"))).toBe(rules);
+    const hooks = [handlerIn(places.home)];
+    expect(parsed(computer.read(settings))).toEqual({
+      hooks: { PreToolUse: [{ matcher: "Bash|PowerShell", hooks }], SessionStart: [{ hooks }], SubagentStart: [{ hooks }] },
+    });
+
+    expect(computer.undo()).toMatchObject({ isDone: true, changes: 1 });
+    expect(computer.all()).toEqual({});
+  });
+
+  test("for all projects it adds the import, and the hook only for commands, and undo leaves nothing but the backups", () => {
+    using computer = new Computer();
+    const { memory, settings, places } = computer;
+    expect(computer.setupForAll()).toMatchObject({ isDone: true, changes: 2 });
 
     expect(computer.read(memory)).toBe(`${importOf(places.home)}\n`);
     expect(computer.read(join(places.home, "kirokiu-rules.md"))).toBe(rules);
-    const { PreToolUse } = parsed(computer.read(settings)).hooks;
-    expect(PreToolUse).toEqual([
-      {
-        matcher: "Bash|PowerShell",
-        hooks: [
-          {
-            type: "command",
-            command: expect.stringMatching(/bun(\.exe)?$/),
-            args: [...aloneFlags, join(places.home, "kirokiu-hook.ts")],
-            timeout: 10,
-            onFailure: "continue",
-          },
-        ],
-      },
-    ]);
+    expect(parsed(computer.read(settings))).toEqual({
+      hooks: { PreToolUse: [{ matcher: "Bash|PowerShell", hooks: [handlerIn(places.home)] }] },
+    });
 
     expect(computer.undo()).toMatchObject({ isDone: true, changes: 2 });
     expect(computer.all()).toEqual({});
   });
 
-  test("the hook that it adds works", () => {
+  // With both choices, in a project that takes part, in one that doesn't, and in a folder inside each.
+  test("who gets the rules from what it adds, and whose commands are stopped", async () => {
     using computer = new Computer();
+    for (const repo of ["joined", "other"]) computer.write(join(computer.root, repo, ".git/HEAD"), "");
+    for (const folder of ["joined/deep/er", "other/deep/er"]) mkdirSync(join(computer.root, folder), { recursive: true });
+    computer.write(join(computer.root, "joined/kirokiu.json"), '{ "heavy": ["bun test"] }');
+
+    /** What Claude Code gets from all the hooks for that event, started as it starts them. */
+    const ask = async (event: string, folder: string) => {
+      const groups: any[] = parsed(computer.read(computer.settings)).hooks[event] ?? [];
+      const input = { hook_event_name: event, tool_name: "Bash", tool_input: { command: "bun test" }, cwd: join(computer.root, folder) };
+      const answers = groups.flatMap(({ hooks }) => hooks).map(({ command, args }) => {
+        const env = { ...process.env, CI: undefined, KIROKIU_RUN: undefined };
+        return Bun.spawn([command, ...args], { stdin: Buffer.from(JSON.stringify(input)), env, stderr: "inherit" }).stdout.text();
+      });
+      return (await Promise.all(answers)).join("");
+    };
+    const look = () =>
+      Promise.all(
+        ["joined", "joined/deep/er", "other", "other/deep/er"].map(async (folder) => {
+          const [session, subagent, stopped] = await Promise.all(["SessionStart", "SubagentStart", "PreToolUse"].map((event) => ask(event, folder)));
+          const has = (answer = "") => answer.includes(JSON.stringify(rules).slice(1, -1));
+          return { folder, session: has(session), subagent: has(subagent), isStopped: stopped!.includes("kirokiu run test -- bun test") };
+        }),
+      );
+
     computer.setup();
-    const { command, args } = parsed(computer.read(computer.settings)).hooks.PreToolUse[0].hooks[0];
-    computer.write(join(computer.root, "repo/kirokiu.json"), '{ "heavy": ["bun test"] }');
-    const input = { tool_name: "Bash", tool_input: { command: "bun test" }, cwd: join(computer.root, "repo") };
-    const { stdout } = Bun.spawnSync([command, ...args], {
-      stdin: Buffer.from(JSON.stringify(input)),
-      env: { ...process.env, CI: undefined, KIROKIU_RUN: undefined },
+    expect({ everywhere: computer.read(computer.memory), here: await look() }).toEqual({
+      everywhere: null,
+      here: [
+        { folder: "joined", session: true, subagent: true, isStopped: true },
+        { folder: "joined/deep/er", session: true, subagent: true, isStopped: true },
+        { folder: "other", session: false, subagent: false, isStopped: false },
+        { folder: "other/deep/er", session: false, subagent: false, isStopped: false },
+      ],
     });
-    expect(stdout.toString()).toContain("kirokiu run test -- bun test");
+
+    // Everybody has them from CLAUDE.md, and nobody a second time.
+    computer.setupForAll();
+    expect({ everywhere: computer.read(computer.memory), here: await look() }).toEqual({
+      everywhere: `${importOf(computer.places.home)}\n`,
+      here: [
+        { folder: "joined", session: false, subagent: false, isStopped: true },
+        { folder: "joined/deep/er", session: false, subagent: false, isStopped: true },
+        { folder: "other", session: false, subagent: false, isStopped: false },
+        { folder: "other/deep/er", session: false, subagent: false, isStopped: false },
+      ],
+    });
+  }, 30_000);
+});
+
+describe("which projects it is for", () => {
+  test("setup says it before anything else, also if there is nothing to change", () => {
+    using computer = new Computer();
+    for (let time = 0; time < 2; time++) expect(computer.setup().said).toStartWith("This is only for projects with a kirokiu.json.");
+    for (let time = 0; time < 2; time++) expect(computer.setupForAll().said).toStartWith("This is for every project on this computer");
+  });
+
+  test("it can be changed in both directions, and ends the same as if it had been chosen at once", () => {
+    for (const before of [null, "# Mine\n"]) {
+      using computer = new Computer();
+      if (before !== null) computer.write(computer.memory, before);
+      computer.write(computer.settings, settingsFiles["with four spaces and CRLF"]!);
+      computer.setup();
+      const some = computer.all();
+      expect(computer.setupForAll()).toMatchObject({ isDone: true, changes: 2 });
+      const all = computer.all();
+      expect(all).not.toEqual(some);
+      expect(computer.setup()).toMatchObject({ isDone: true, changes: 2 });
+      expect(computer.all()).toEqual(some);
+      computer.setupForAll();
+      expect(computer.all()).toEqual(all);
+      computer.undo();
+      expect(computer.read(computer.memory)).toBe(before);
+      expect(computer.read(computer.settings)).toBe(settingsFiles["with four spaces and CRLF"]!);
+    }
+  });
+
+  test("the import stays until the hook that takes its place is there", () => {
+    using computer = new Computer();
+    computer.setupForAll();
+    const all = computer.all();
+    let asked = 0;
+    const { said, isDone } = computer.setup(() => ++asked > 1);
+    expect({ asked, isDone }).toEqual({ asked: 2, isDone: false });
+    expect(said).toContain("CLAUDE.md keeps the line, as the hook that takes its place isn't set up");
+    expect(computer.all()).toEqual(all);
+  });
+
+  test("lines of the user between two changes aren't shown as changed", () => {
+    using computer = new Computer();
+    computer.write(computer.settings, JSON.stringify({ hooks: { PreToolUse: [], Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } }, null, 2));
+    const { said } = computer.setup();
+    expect(said).toContain('+     "SubagentStart": [');
+    expect(said).not.toContain("mine");
   });
 });
 
@@ -102,7 +198,9 @@ describe("files that already have other content", () => {
       const { hooks, ...rest } = parsed(after);
       const { hooks: hooksBefore = {}, ...restBefore } = parsed(before);
       expect(rest).toEqual(restBefore);
-      expect(hooks).toMatchObject({ ...hooksBefore, PreToolUse: [...(hooksBefore.PreToolUse ?? []), { matcher: "Bash|PowerShell" }] });
+      const start = [{ hooks: [{ type: "command" }] }];
+      const added = { PreToolUse: [...(hooksBefore.PreToolUse ?? []), { matcher: "Bash|PowerShell" }], SessionStart: start, SubagentStart: start };
+      expect(hooks).toMatchObject({ ...hooksBefore, ...added });
       // One kind of line end, and that of the file.
       expect(after.replaceAll("\r\n", "").includes("\n")).toBe(before.replaceAll("\r\n", "").includes("\n"));
 
@@ -120,13 +218,13 @@ describe("files that already have other content", () => {
       using computer = new Computer();
       const { claude, home } = computer.places;
       computer.write(computer.memory, before);
-      computer.setup();
+      computer.setupForAll();
       const after = computer.read(computer.memory)!;
       expect(findImports(after, claude).map(({ path }) => path)).toEqual([join(home, "kirokiu-rules.md")]);
       expect(after.replace(importOf(home), "").replace(/\r?\n/g, "")).toBe(before.replace(/\r?\n/g, ""));
 
       const all = computer.all();
-      expect(computer.setup()).toMatchObject({ changes: 0 });
+      expect(computer.setupForAll()).toMatchObject({ changes: 0 });
       expect(computer.all()).toEqual(all);
 
       computer.undo();
@@ -139,15 +237,16 @@ describe("files that already have other content", () => {
     computer.write(computer.settings, settingsFiles["with tabs and no end of line"]!);
     computer.setup();
     const all = structuredClone(others);
-    const [, own] = parsed(computer.read(computer.settings)).hooks.PreToolUse;
-    all.hooks.PreToolUse.push(own);
+    const { PreToolUse, SessionStart, SubagentStart } = parsed(computer.read(computer.settings)).hooks;
+    all.hooks.PreToolUse.push(PreToolUse[1]);
+    Object.assign(all.hooks, { SessionStart, SubagentStart });
     expect(computer.read(computer.settings)).toBe(JSON.stringify(all, null, "\t"));
   });
 
   test("an empty file stays one after undo, as the user made it", () => {
     using computer = new Computer();
     computer.write(computer.memory, "");
-    computer.setup();
+    computer.setupForAll();
     computer.undo();
     expect(computer.read(computer.memory)).toBe("");
   });
@@ -169,6 +268,8 @@ describe("what the user changed since", () => {
 
     computer.undo();
     now.hooks.PreToolUse[0].hooks.shift();
+    delete now.hooks.SessionStart;
+    delete now.hooks.SubagentStart;
     expect(parsed(computer.read(computer.settings))).toEqual(now);
   });
 
@@ -178,7 +279,7 @@ describe("what the user changed since", () => {
     const full = `@${join(home, "kirokiu-rules.md").replaceAll("\\", "/").replaceAll(" ", "\\ ")}`;
     const text = `${full}\n# Mine\n- Heavy runs: ${full} (always)\n\`${full}\`\n`;
     computer.write(computer.memory, text);
-    computer.setup();
+    computer.setupForAll();
     expect(computer.read(computer.memory)).toBe(text);
     computer.undo();
     expect(computer.read(computer.memory)).toBe(`# Mine\n- Heavy runs: (always)\n\`${full}\`\n`);
@@ -189,7 +290,7 @@ describe("what the user changed since", () => {
     computer.write(computer.memory, "# Mine\n@~/elsewhere/kirokiu-rules.md\nBe short.\n");
     const handler = { type: "command", command: "/old/bun", args: ["/old/kirokiu-hook.ts"], timeout: 3 };
     computer.write(computer.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [handler] }] } }, null, 2));
-    computer.setup();
+    computer.setupForAll();
     expect(computer.read(computer.memory)).toBe(`# Mine\n${importOf(computer.places.home)}\nBe short.\n`);
     const { PreToolUse } = parsed(computer.read(computer.settings)).hooks;
     expect(PreToolUse).toEqual([
@@ -199,7 +300,7 @@ describe("what the user changed since", () => {
 
   test("a file that setup made stays after undo if the user has written into it", () => {
     using computer = new Computer();
-    computer.setup();
+    computer.setupForAll();
     computer.write(computer.memory, `${computer.read(computer.memory)}Be short.\n`);
     computer.undo();
     expect(computer.read(computer.memory)).toBe("Be short.\n");
@@ -214,12 +315,13 @@ describe("a file that can't be changed without damage is left alone and named", 
     "a list": ["[]", "isn't an object"],
     "hooks that are no object": ['{ "hooks": [] }', "isn't an object"],
     "a PreToolUse that is no list": ['{ "hooks": { "PreToolUse": {} } }', "isn't a list"],
+    "a SessionStart that is no list": ['{ "hooks": { "SessionStart": "x" } }', "isn't a list"],
     "UTF-16": [Buffer.from('\uFEFF{ "a": 1 }', "utf16le"), "isn't UTF-8 text"],
   };
   test.each(Object.entries(broken))("%s", (_, [content, why]) => {
     using computer = new Computer();
     computer.write(computer.settings, content);
-    const { isDone, said } = computer.setup();
+    const { isDone, said } = computer.setupForAll();
     expect(isDone).toBe(false);
     expect(said).toContain(`Left alone: `);
     expect(said).toContain(computer.settings);
@@ -319,7 +421,7 @@ describe("nothing is changed that nobody agreed to", () => {
     computer.write(computer.settings, settingsFiles["with two spaces"]!);
     computer.write(computer.memory, "# Mine\n");
     const all = computer.all();
-    const { said, isDone } = computer.setup(() => false);
+    const { said, isDone } = computer.setupForAll(() => false);
     expect(computer.all()).toEqual(all);
     expect(isDone).toBe(true);
     expect(said).toContain(`1 of 2: ${computer.memory}\n`);
@@ -332,11 +434,17 @@ describe("nothing is changed that nobody agreed to", () => {
     using computer = new Computer();
     const { exitCode, stdout } = computer.kirokiu(["setup"]);
     expect({ exitCode, all: computer.all() }).toEqual({ exitCode: 1, all: {} });
-    expect(stdout).toContain("Nothing was changed, as there is no terminal to ask on. To make these changes: kirokiu setup --yes");
+    expect(stdout).toContain("Nothing was changed, as there is no terminal to ask on. To make this change: kirokiu setup --yes");
 
     expect(computer.kirokiu(["setup", "--yes"])).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(computer.read(computer.memory)).toBeNull();
+    const again = computer.kirokiu(["setup"]);
+    expect(again).toMatchObject({ exitCode: 0, stdout: expect.stringMatching(/\nEverything is set up already. Nothing was changed.\n$/), stderr: "" });
+
+    const forAll = computer.kirokiu(["setup", "--all-projects"]);
+    expect(forAll).toMatchObject({ exitCode: 1, stdout: expect.stringContaining("To make these changes: kirokiu setup --all-projects --yes") });
+    expect(computer.kirokiu(["setup", "--all-projects", "--yes"]).exitCode).toBe(0);
     expect(computer.read(computer.memory)).toContain("kirokiu-rules.md");
-    expect(computer.kirokiu(["setup"])).toEqual({ exitCode: 0, stdout: "Everything is set up already. Nothing was changed.\n", stderr: "" });
 
     expect(computer.kirokiu(["setup", "--undo"]).exitCode).toBe(1);
     expect(computer.kirokiu(["setup", "--undo", "--yes"]).exitCode).toBe(0);
