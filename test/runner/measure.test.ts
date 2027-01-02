@@ -58,8 +58,7 @@ describe.concurrent("measuring a run", () => {
     await using world = await World.open();
     await world.readyService();
     // Between the looks after 0.7 and 1.5 s.
-    const full = await measured(world, "full", 250, 0, 0, 0, 750);
-    const empty = await measured(world, "empty", 0, 0, 0, 0, 750);
+    const [full, empty] = await Promise.all([measured(world, "full", 250, 0, 0, 0, 750), measured(world, "empty", 0, 0, 0, 0, 750)]);
     within15Percent(full.peakGiB - empty.peakGiB, 250 * MiB);
   }, 60_000);
 
@@ -95,7 +94,7 @@ describe.concurrent("measuring a run", () => {
       expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
       return JSON.parse(stdout) as { last: Use; seconds: number; childLives: boolean };
     };
-    const [full, empty] = [await held(200), await held(0)];
+    const [full, empty] = await Promise.all([held(200), held(0)]);
     within15Percent(full.last.processorSeconds, full.seconds);
     within15Percent(full.last.peakMemoryGiB! - empty.last.peakMemoryGiB!, 200 * MiB);
     // The caller, its two children, and not the 200 MiB of the one that measures.
