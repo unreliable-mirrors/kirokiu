@@ -18,20 +18,30 @@ function startBrowser() {
     return null;
   }
 }
-const browser = startBrowser();
-afterAll(() => browser?.close());
+/** Each has a page of its own. */
+const [browser, other] = [startBrowser(), startBrowser()];
+afterAll(() => [browser, other].forEach((each) => each?.close()));
+
+function eyesOf(view: Bun.WebView, { port, pages }: Awaited<ReturnType<typeof openDesk>>) {
+  const look = <T = string>(code: string) => view.evaluate(code) as Promise<T>;
+  return {
+    look,
+    sees: (what: string, code: string) => until(`${what}, in ${port}`, () => look<boolean>(code)),
+    text: (selector: string) => look(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ""`),
+    // By the link, which doesn't stay in the address.
+    enter: () => view.navigate(`http://127.0.0.1:${port}/open?ticket=${pages.makeTicket()}`),
+  };
+}
 
 /** Does something if anything of it is ever taken for HTML. */
 const evil = (where: string) => `<img src=x onerror="window.ran='${where}'"><script>window.ran='${where}'</script>`;
 
-test.if(browser !== null)(
-  "in a browser: HTML and scripts in output, name, project, folder, command and who asked are only text, stop asks first with the name, and old numbers are never shown as new",
+test.concurrent.if(browser !== null)(
+  "in a browser: HTML and scripts in output, name, project, folder, command and who asked are only text, and stop asks first with the name",
   async () => {
     await using desk = await openDesk();
     const view = browser!;
-    const look = <T = string>(code: string) => view.evaluate(code) as Promise<T>;
-    const sees = (what: string, code: string) => until(`${what}, in ${desk.port}`, () => look<boolean>(code));
-    const text = (selector: string) => look(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ""`);
+    const { look, sees, text, enter } = eyesOf(view, desk);
     const click = (selector: string) => look(`document.querySelector(${JSON.stringify(selector)}).click()`);
     // Bun gives WebKit no real key, only what it does in a text.
     const pressEnter = () => (backend === "webkit" ? look("document.activeElement.click()") : view.press("Enter"));
@@ -46,8 +56,7 @@ test.if(browser !== null)(
     const waits = desk.run(evil("waiting"), { kind: "alone" });
     writeFileSync(desk.logOf(run.id), `${evil("output")}\n\x1b[31mred\x1b[0m &amp; </pre></dialog>\n`);
 
-    // By the link, which doesn't stay in the address.
-    await view.navigate(`http://127.0.0.1:${desk.port}/open?ticket=${desk.pages.makeTicket()}`);
+    await enter();
     await sees("the page", `document.getElementById("statement")?.textContent === "1 running, 1 waiting"`);
     expect(await look("location.href")).toBe(`http://127.0.0.1:${desk.port}/`);
 
@@ -108,13 +117,27 @@ test.if(browser !== null)(
     await sees("those of one", `document.querySelectorAll("#sorts tbody a").length === 1`);
     expect([await names(), await look("new URLSearchParams(location.search).get('by')")]).toEqual(["quick", "sam"]);
     expect(await look(`[window.ran ?? null, document.querySelectorAll("main img, main script, dialog img, dialog script").length].join()`)).toBe(",0");
-    await view.navigate(`http://127.0.0.1:${desk.port}/`);
-    await sees("the first page", `document.getElementById("link").dataset.state === "live"`);
+    expect(waits.heard.map(({ type }) => type)).not.toContain("stop");
+  },
+  60_000,
+);
+
+// Beside the first, as it mostly waits.
+test.concurrent.if(other !== null)(
+  "in a browser: old numbers are never shown as new, whether the service is silent or gone",
+  async () => {
+    await using desk = await openDesk();
+    const { look, sees, text, enter } = eyesOf(other!, desk);
+    desk.run("test");
+    await enter();
+    await sees("the page", `document.getElementById("statement")?.textContent === "1 running"`);
 
     // The connection is there, but nothing comes.
     const shows = (state: string) => sees(state, `document.getElementById("link").dataset.state === "${state}"`);
     const { tellAll } = desk.pages;
     desk.pages.tellAll = () => {};
+    // Of the 4 s that the page waits, its clock takes most at once.
+    await look(`(() => { const { now } = Date; Date.now = () => now() + 3_500; })()`);
     await shows("lost");
     expect(await text("#statement")).toBe("No connection");
     expect(await text("#notices")).toMatch(/Below is how it was at \d/);
@@ -125,7 +148,6 @@ test.if(browser !== null)(
     await look(`localStorage.setItem("kirokiu-key", "of another service")`);
     await desk.close();
     await shows("lost");
-    expect(waits.heard.map(({ type }) => type)).not.toContain("stop");
   },
   60_000,
 );

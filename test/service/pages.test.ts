@@ -30,8 +30,8 @@ afterAll(() => visitors.forEach((visitor) => visitor.close()));
 
 test("without the cookie a browser gets no page, no file and no connection, and is told how to come in", async () => {
   for (const cookie of ["", "kirokiu=x", `kirokiu-${port}=`, `kirokiu-${port}=${token}`, `${pass.cookie}0`, `kirokiu-1=${pass.cookie.split("=")[1]}`]) {
-    for (const path of [...views, ...files]) {
-      const { status, body } = await ask(port, path, { cookie });
+    const answers = await Promise.all([...views, ...files].map(async (path) => ({ path, ...(await ask(port, path, { cookie })) })));
+    for (const { path, status, body } of answers) {
       expect({ path, status }).toEqual({ path, status: 401 });
       expect(body).toContain("kirokiu open");
     }
@@ -89,10 +89,8 @@ test("commands have no way to give a person's orders: the token opens no connect
 test("another website, and another port of this computer, can neither read nor connect, even with the cookie", async () => {
   const { cookie } = pass;
   for (const site of ["cross-site", "same-site"]) {
-    for (const path of [...views, ...files]) {
-      const answer = await ask(port, path, { cookie, "sec-fetch-site": site, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "script" });
-      expect(answer.status).toBe(403);
-    }
+    const asScript = { cookie, "sec-fetch-site": site, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "script" };
+    for (const { status } of await Promise.all([...views, ...files].map((path) => ask(port, path, asScript)))) expect(status).toBe(403);
     for (const view of views) {
       // In a frame of its own page.
       expect((await ask(port, view, { cookie, "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" })).status).toBe(403);
