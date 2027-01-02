@@ -10,6 +10,8 @@ export type Flag =
   /** A `hold`, whose output nobody here sees. */
   | { type: "idle"; since: number }
   | { type: "late" }
+  /** So others wait for processors that were never expected to be taken. */
+  | { type: "processors"; countsFor: number; expected: number }
   | { type: "memory"; peakGiB: number; expectedGiB: number };
 
 /** The whole computer at one moment. */

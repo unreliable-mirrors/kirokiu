@@ -179,6 +179,8 @@ export interface RunningView extends RunView {
   processors: number | null;
   memoryGiB: number | null;
   measuredAt: number | null;
+  /** The processors that it counts for, if that is more than expected: see `overuse`. */
+  countsFor: number | null;
   /** The most that it had at once. */
   peakMemoryGiB: number | null;
 }

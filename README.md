@@ -27,6 +27,7 @@ kirokiu queue                        # who runs, who waits, and why
 kirokiu tail 42                      # follows the output of run 42
 kirokiu wait 42                      # ends when it does, with its exit code
 kirokiu stats                        # what each sort of run costs
+kirokiu open                         # the dashboard, in the browser
 ```
 
 The first run waits for about 10 seconds, as a service that has just started lets nobody go.
@@ -198,7 +199,7 @@ On CI it runs the command directly, without kirokiu. Otherwise it calls `kirokiu
 A restart of the service disturbs neither of them.
 
 ## The dashboard
-`kirokiu open` shows in the browser what the computer does, what runs and what waits, live. A click on a name shows the output of that run as it comes. It marks a run that has printed nothing and used no processor for 10 minutes, one that takes more than twice the expected time, and one that took more memory than expected. Without a connection it says so, and since when what it shows is old.
+`kirokiu open` shows in the browser what the computer does, what runs and what waits, live. A click on a name shows the output of that run as it comes. It marks a run that has printed nothing and used no processor for 10 minutes, one that takes more than twice the expected time, one that took more memory than expected, and one that [counts for more processors](#what-a-run-costs) than expected, as others wait for these. Without a connection it says so, and since when what it shows is old.
 
 **Its second page, the history,** shows what the heavy work costs and where time is lost: the time that runs took and waited each day, what most of it goes to, and how good the expectations were. Each sort of runs has a page of its own with how it changed, and its last runs with their output, as long as that is kept. It can show only one project, one who asks or some time, and its address says which, so you can keep it. But then the names in it are also in the history of your browser. The costs are those of `kirokiu stats`. It changes only when you look again.
 

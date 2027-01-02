@@ -13,7 +13,7 @@ import { priorityOf } from "../platform/priority.ts";
 import { isOpenToOthers } from "../platform/rights.ts";
 import { otherOlderFolder } from "../service/bridge.ts";
 import { findService } from "../service/client.ts";
-import { readStartError, serviceLogFile } from "../service/files.ts";
+import { readPause, readStartError, serviceLogFile } from "../service/files.ts";
 import type { QueueView } from "../service/protocol.ts";
 import { olderTroubles } from "../words.ts";
 import { copyPath, hookName, isCurrent, rulesName } from "./copies.ts";
@@ -45,6 +45,7 @@ export async function examine(places: Places, folder: string, env: Record<string
     ["PATH", () => inPath(env)],
     ["kirokiu's folder", () => home(places)],
     ["The service", () => service(places)],
+    ["The pause", () => pause(places)],
     ["Staying awake", () => awake(places)],
     ["The rules", () => rules(places)],
     ["The hook", () => hook(places, folder, env)],
@@ -139,6 +140,12 @@ async function service(places: Places): Promise<Finding[]> {
   }
   if (findings.length === 0) findings.push(right(`The service isn't running, and port ${port} is free. The next run starts it`));
   return findings;
+}
+
+/** It holds over a restart, so it may be from long ago, and a run that waits for it looks as if something were wrong. */
+function pause({ home }: Places): Finding[] {
+  const since = readPause(home);
+  return since === null ? [] : [note(`A person has paused the queue, at ${new Date(since).toLocaleString("sv")}: nothing new starts`, "If the user doesn't know of it: kirokiu open, and there \"Let it go on\"")];
 }
 
 /** Why it can't be listened on, or null. It is free again at once. */

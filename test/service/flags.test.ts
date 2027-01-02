@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Flags } from "../../src/service/flags.ts";
 import type { RunningView } from "../../src/service/protocol.ts";
+import { flagInWords } from "../../src/words.ts";
 
 const minute = 60_000;
 
@@ -17,6 +18,7 @@ function watch(run: Partial<RunningView>, minutes: number, sizeAt: (now: number)
     memoryGiB: 1,
     peakMemoryGiB: 1,
     measuredAt: now,
+    countsFor: null,
     ...run,
   }) as RunningView;
   for (; now <= minutes * minute; now += 10_000) flags.look([at()], now);
@@ -47,5 +49,12 @@ test("a hold is flagged as idle, as nobody here knows its output", () => {
 test("more than twice the expected time, and more memory than expected, are flagged", () => {
   const busy = { processors: 2, expected: { processors: 4, memoryGiB: 6, ms: 10 * minute } };
   expect(watch({ ...busy, peakMemoryGiB: 6 }, 20)).toEqual([]);
+  expect(watch({ ...busy, peakMemoryGiB: 6.02 }, 20)).toEqual([]);
   expect(watch({ ...busy, peakMemoryGiB: 6.5 }, 21)).toEqual([{ type: "late" }, { type: "memory", peakGiB: 6.5, expectedGiB: 6 }]);
+});
+
+test("one that counts for more processors than expected is flagged, and the words say for how many", () => {
+  const flags = watch({ processors: 7, countsFor: 7.24 }, 1);
+  expect(flags).toEqual([{ type: "processors", countsFor: 7.24, expected: 4 }]);
+  expect(flagInWords(flags[0]!, 0)).toBe("it uses far more processors than expected, so it counts for 7.2 and not for 4");
 });

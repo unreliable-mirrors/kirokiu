@@ -441,10 +441,13 @@ test("a run that uses far more than expected for a minute keeps others from star
   uses(8, 60);
   expect(another()).toMatchObject(noRoom);
   // What the scheduler counts isn't what is learned or shown as expected.
-  expect(desk.turns.view().running[0]!.expected.processors).toBe(4);
+  const shown = () => desk.turns.view().running[0]!;
+  expect(shown().expected.processors).toBe(4);
+  expect(shown().countsFor).toBeCloseTo(8, 0);
   uses(4, 10);
   expect(another()).toMatchObject(noRoom);
   uses(4, 60);
+  expect(shown().countsFor).toBeNull();
   expect(another().type).toBe("granted");
 });
 

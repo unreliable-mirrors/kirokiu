@@ -369,7 +369,7 @@ export class Turns {
       beginning: this.#beginning,
       pausedSince: this.#pausedSince,
       running: this.#in("running")
-        .map(({ row, use, measuredAt, stoppingSince }) => ({
+        .map(({ row, use, measuredAt, stoppingSince, overuse }) => ({
           ...viewOf(row),
           stoppingSince,
           startedAt: row.startedAt!,
@@ -377,6 +377,7 @@ export class Turns {
           processors: use?.processors ?? null,
           memoryGiB: use?.memoryGiB ?? null,
           measuredAt,
+          countsFor: overuse > 0 ? overuse : null,
           peakMemoryGiB: row.peakMemoryGiB,
         }))
         .sort((a, b) => a.startedAt - b.startedAt || a.id - b.id),

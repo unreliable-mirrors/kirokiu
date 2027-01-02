@@ -20,7 +20,8 @@ const common = {
   hold: false,
   stoppingSince: null,
 };
-const runs: RunningView = { ...common, startedAt: now - 6 * minute, expectedEnd: now + 4 * minute, processors: null, memoryGiB: null, measuredAt: null, peakMemoryGiB: null };
+const runs: RunningView = { ...common, startedAt: now - 6 * minute, expectedEnd: now + 4 * minute, processors: null, memoryGiB: null, measuredAt: null,
+  countsFor: null, peakMemoryGiB: null };
 const waits: WaitingView = {
   ...common,
   id: 42,

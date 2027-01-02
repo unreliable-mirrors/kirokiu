@@ -4,6 +4,7 @@ import { statSync } from "node:fs";
 import type { RunId } from "../scheduler/types.ts";
 import type { Flag } from "./page-protocol.ts";
 import type { RunningView } from "./protocol.ts";
+import { amount } from "../words.ts";
 
 const silentMs = 10 * 60 * 1000;
 /** Programs that only wait still wake up now and then. */
@@ -42,8 +43,10 @@ export class Flags {
     const since = this.#quiet.get(run.id)?.since ?? now;
     if (now - since >= silentMs) flags.push({ type: run.hold ? "idle" : "silent", since });
     if (now - run.startedAt > 2 * run.expected.ms) flags.push({ type: "late" });
-    const { peakMemoryGiB: peakGiB, expected } = run;
-    if (peakGiB !== null && peakGiB > expected.memoryGiB) flags.push({ type: "memory", peakGiB, expectedGiB: expected.memoryGiB });
+    const { peakMemoryGiB: peakGiB, countsFor, expected } = run;
+    if (countsFor !== null) flags.push({ type: "processors", countsFor, expected: expected.processors });
+    // Only if the words show a difference: of a small run, 0.1 GiB instead of 0.1 is no news.
+    if (peakGiB !== null && amount(peakGiB) !== amount(Math.min(peakGiB, expected.memoryGiB))) flags.push({ type: "memory", peakGiB, expectedGiB: expected.memoryGiB });
     return flags;
   }
 }

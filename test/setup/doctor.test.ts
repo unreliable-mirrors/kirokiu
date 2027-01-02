@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { bridgeOf, examine, type Finding } from "../../src/setup/doctor.ts";
+import { writePause } from "../../src/service/files.ts";
 import type { OlderQueue } from "../../src/service/protocol.ts";
 import { freePort, World } from "../service/world.ts";
 import { Computer } from "./computer.ts";
@@ -116,6 +117,15 @@ test("the service: one that runs, and why the last one couldn't start", async ()
   other.write(join(other.places.home, "service-error.json"), '{ "at": 1, "message": "The disk is full" }');
   expect(only(await look())).toContain("The service couldn't start the last time: The disk is full");
 }, 60_000);
+
+test("a queue that a person has paused is worth knowing, and nothing is wrong with it", async () => {
+  const { computer, look } = await healthy();
+  using _ = computer;
+  writePause(computer.places.home, Date.now());
+  const findings = await look();
+  expect(wrongIn(findings)).toEqual([]);
+  expect(findings).toContainEqual({ state: "note", what: expect.stringMatching(/^A person has paused the queue, at \d.*: nothing new starts$/), repair: expect.stringContaining("kirokiu open") });
+}, 30_000);
 
 test("a folder that others can read", async () => {
   const { computer, look } = await healthy();

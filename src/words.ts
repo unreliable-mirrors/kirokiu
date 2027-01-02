@@ -25,6 +25,8 @@ export function flagInWords(flag: Flag, now: number): string {
       return `no processor use for ${duration(now - flag.since)}`;
     case "late":
       return "more than twice the expected time";
+    case "processors":
+      return `it uses far more processors than expected, so it counts for ${amount(flag.countsFor)} and not for ${amount(flag.expected)}`;
     case "memory":
       return `it took up to ${amount(flag.peakGiB)} GiB of memory, and ${amount(flag.expectedGiB)} were expected`;
   }
