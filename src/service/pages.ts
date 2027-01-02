@@ -32,8 +32,11 @@ const digest = (text: string) => createHash("sha256").update(text).digest();
 /** Takes the same time wherever the first difference is. */
 const isSame = (one: string, other: string) => timingSafeEqual(digest(one), digest(other));
 
+/** In the two colours of page.css, which only a browser that was let in can have. */
 const styleOfNote =
-  ":root{color-scheme:light dark}body{font:1.125rem/1.6 system-ui,sans-serif;max-width:34rem;margin:20vh auto;padding:0 1.5rem}code{font-size:1.1em;font-weight:600}";
+  ":root{color-scheme:light dark;--purple:#2e002a;--mint:#01f1ab;background:light-dark(var(--mint),var(--purple));color:light-dark(var(--purple),var(--mint))}" +
+  "@supports (color:color(display-p3 0 0 0)){@media (color-gamut:p3){:root{--purple:color(display-p3 0.165740309 0.0029354842 0.1630338669);--mint:color(display-p3 0.2777829368 0.9532252399 0.665967883)}}}" +
+  "body{font:1.125rem/1.6 system-ui,sans-serif;max-width:34rem;margin:20vh auto;padding:0 1.5rem}code{font-size:1.1em;font-weight:600}";
 const hashOfNote = `'sha256-${createHash("sha256").update(styleOfNote).digest("base64")}'`;
 
 export class Pages {

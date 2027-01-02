@@ -1,53 +1,63 @@
-/* Light first, and the same names again for dark. Blue is the computer's work: full for what is in use, and a paler step
-   of the same blue for what is kept. Amber and red are only for what a person should look at, and never alone. In the
-   history orange is time that was lost, and its paler step is less of it. */
+/* Two colours that a person chose, an almost black purple and a mint: light is purple on mint, and dark is mint on
+   purple. Both meet unmixed in the statement on the page. All else is made from them, except what warns. Cards are far
+   paler than the mint, as it tires behind a table of numbers.
+   Each value is for light first and then for dark. What sRGB can't show has a colour chosen for it here, as a browser
+   would only clip it. test/page/colours.test.ts works out from this list whether all can be read and told apart. */
 
 :root {
   color-scheme: light dark;
-  --plane: #f4f3ef;
-  --card: #ffffff;
-  --ink: #17181a;
-  --soft: #5d6066;
-  --hair: #e4e3de;
-  --base: #bdbcb6;
-  --track: #e9eaec;
-  --blue: #2370cd;
-  --pale: #84b9f3;
-  --wash: #eaf2fc;
-  --amber: #fbb315;
-  --amber-wash: #fff4d9;
-  --lost: #eb6834;
-  --lost-pale: #f6b596;
-  --even: #c9cacd;
-  --red: #c42b2c;
-  --red-wash: #fdeaea;
-  --on-strong: #ffffff;
-  --shade: 0 1px 2px #17181a0d, 0 6px 20px #17181a0a;
-  --veil: #17181a66;
+  --purple: #2e002a;
+  --mint: #01f1ab;
+
+  --plane: light-dark(var(--mint), var(--purple));
+  --statement: light-dark(var(--purple), var(--mint));
+  --card: light-dark(color-mix(in oklab, var(--mint) 10%, white), color-mix(in oklab, var(--purple) 87%, var(--kept)));
+  --well: light-dark(color-mix(in oklab, var(--mint) 22%, white), var(--purple));
+  --wash: light-dark(color-mix(in oklab, var(--mint) 35%, white), color-mix(in oklab, var(--purple) 76%, var(--kept)));
+  --hover: color-mix(in oklab, var(--wash) 45%, var(--card));
+  --ink: light-dark(var(--purple), color-mix(in oklab, var(--mint) 25%, white));
+  /* On full mint only the purple itself can be read, so there soft text is soft by its size and weight alone. */
+  --soft: light-dark(color-mix(in oklab, var(--purple) 66%, white), color-mix(in oklab, var(--purple) 16%, white));
+  --soft-on-plane: light-dark(var(--purple), color-mix(in oklab, var(--purple) 16%, white));
+  --hair: light-dark(color-mix(in oklab, var(--mint) 40%, white), color-mix(in oklab, var(--purple) 74%, var(--kept)));
+  --base: light-dark(color-mix(in oklab, var(--purple) 45%, white), color-mix(in oklab, var(--purple) 50%, white));
+  --track: light-dark(color-mix(in oklab, var(--mint) 45%, white), color-mix(in oklab, var(--purple) 68%, var(--kept)));
+
+  /* The computer's work: full for what is in use, and a lighter purple for what is kept. */
+  --work: light-dark(#630062, var(--mint));
+  --kept: light-dark(#cc71ca, #d97dd7);
+  --on-strong: light-dark(color-mix(in oklab, var(--mint) 10%, white), var(--purple));
+
+  /* Only for what a person should look at, and never alone. The second red is for text. */
+  --amber: light-dark(#e19003, #febf32);
+  --amber-wash: light-dark(#feedc9, #5f3312);
+  --on-amber: var(--purple);
+  --red: light-dark(#c0102a, #ff726b);
+  --red-text: light-dark(#a10133, #ffc6c6);
+  --red-wash: light-dark(#ffdfe0, #6b1230);
+  /* In the history: time that was lost, and its paler step is less of it. */
+  --lost: light-dark(#c64900, #ffab66);
+  --lost-pale: light-dark(#e69052, #c98e68);
+  --even: light-dark(#72857b, #a3bec1);
+
+  --shade: 0 1px 2px light-dark(#2e002a1a, transparent), 0 6px 20px light-dark(#2e002a14, transparent);
+  --veil: light-dark(#2e002a99, #140012b3);
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --plane: #0d0e10;
-    --card: #191919;
-    --ink: #efefee;
-    --soft: #a3a6ab;
-    --hair: #2d2e31;
-    --base: #4a4c50;
-    --track: #2b2d30;
-    --blue: #519ced;
-    --pale: #1757ac;
-    --wash: #14243a;
-    --amber-wash: #33270b;
-    --lost: #d95926;
-    --lost-pale: #87391b;
-    --even: #55585e;
-    --red: #f08180;
-    --red-wash: #3a1a1b;
-    --on-strong: #17181a;
-    --shade: none;
-    --veil: #000000a6;
+/* The same where the screen shows more. The first two are as they were chosen. */
+@supports (color: color(display-p3 0 0 0)) {
+  @media (color-gamut: p3) {
+    :root {
+      --purple: color(display-p3 0.165740309 0.0029354842 0.1630338669);
+      --mint: color(display-p3 0.2777829368 0.9532252399 0.665967883);
+      --work: light-dark(color(display-p3 0.364 0 0.383), var(--mint));
+      --kept: light-dark(color(display-p3 0.768 0.438 0.792), color(display-p3 0.818 0.486 0.845));
+      --amber: light-dark(color(display-p3 0.864 0.565 0.008), color(display-p3 0.982 0.748 0.193));
+      --red: light-dark(color(display-p3 0.72 0.08 0.17), color(display-p3 0.965 0.45 0.415));
+      --red-text: light-dark(color(display-p3 0.603 0 0.193), color(display-p3 0.99 0.77 0.77));
+      --lost: light-dark(color(display-p3 0.746 0.291 0.016), color(display-p3 0.985 0.672 0.385));
+    }
   }
 }
 
@@ -110,7 +120,7 @@ button:disabled {
 }
 
 button.danger:not(:disabled) {
-  color: var(--red);
+  color: var(--red-text);
 }
 
 button.sure:not(:disabled) {
@@ -120,13 +130,13 @@ button.sure:not(:disabled) {
 }
 
 button.danger.sure:not(:disabled) {
-  background: var(--red);
-  border-color: var(--red);
+  background: var(--red-text);
+  border-color: var(--red-text);
   color: var(--on-strong);
 }
 
 :focus-visible {
-  outline: 3px solid var(--blue);
+  outline: 3px solid var(--work);
   outline-offset: 2px;
 }
 
@@ -152,7 +162,7 @@ button.danger.sure:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  color: var(--soft);
+  color: var(--soft-on-plane);
   margin-right: auto;
 }
 
@@ -160,12 +170,12 @@ button.danger.sure:not(:disabled) {
   width: 0.65rem;
   height: 0.65rem;
   border-radius: 50%;
-  border: 2px solid var(--soft);
+  border: 2px solid var(--soft-on-plane);
 }
 
 [data-state="live"] .dot {
-  background: var(--blue);
-  border-color: var(--blue);
+  background: var(--work);
+  border-color: var(--work);
 }
 
 nav {
@@ -174,7 +184,7 @@ nav {
 }
 
 nav a {
-  color: var(--soft);
+  color: var(--soft-on-plane);
   font-weight: 600;
   text-decoration: none;
   padding: 0.3rem 0.75rem;
@@ -202,6 +212,7 @@ h1:focus {
 }
 
 h1 {
+  color: var(--statement);
   font-size: clamp(2.5rem, 7.5vw, 5.5rem);
   line-height: 1.02;
   font-weight: 680;
@@ -211,7 +222,7 @@ h1 {
 
 .next {
   font-size: clamp(1.05rem, 1.8vw, 1.5rem);
-  color: var(--soft);
+  color: var(--soft-on-plane);
   margin-top: 0.6rem;
   min-height: 1.45em;
 }
@@ -238,7 +249,7 @@ h1 {
   width: 1.35rem;
   height: 1.35rem;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--work);
   color: var(--on-strong);
   font-weight: 700;
   font-size: 0.95rem;
@@ -253,7 +264,7 @@ h1 {
 #notices [data-kind="warning"]::before {
   content: "!";
   background: var(--amber);
-  color: #17181a;
+  color: var(--on-amber);
 }
 
 #notices [data-kind="critical"] {
@@ -262,17 +273,17 @@ h1 {
 
 #notices [data-kind="critical"]::before {
   content: "!";
-  background: var(--red);
+  background: var(--red-text);
 }
 
 /* What was before the connection was lost can be read, and doesn't look like now. */
 .old main {
   filter: grayscale(1);
-  opacity: 0.45;
+  opacity: 0.75;
 }
 
 .old h1 {
-  color: var(--red);
+  color: var(--red-text);
 }
 
 /* The computer */
@@ -320,11 +331,11 @@ h1 {
 }
 
 i.in-use {
-  background: var(--blue);
+  background: var(--work);
 }
 
 i.kept {
-  background: var(--pale);
+  background: var(--kept);
 }
 
 i.free {
@@ -395,18 +406,16 @@ i.free {
 }
 
 .plot path.in-use {
-  fill: var(--blue);
-  fill-opacity: 0.55;
+  fill: var(--work);
 }
 
 .plot path.kept {
-  fill: var(--pale);
-  fill-opacity: 0.5;
+  fill: var(--kept);
 }
 
 .plot path.line {
   fill: none;
-  stroke: var(--blue);
+  stroke: var(--work);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -494,7 +503,7 @@ main section + section {
 }
 
 main h2 .count {
-  color: var(--soft);
+  color: var(--soft-on-plane);
   font-weight: 500;
   margin-left: 0.25rem;
 }
@@ -529,7 +538,7 @@ section > h2 {
 }
 
 .runs > li:hover:has(.name) {
-  background: color-mix(in srgb, var(--wash) 45%, var(--card));
+  background: var(--hover);
 }
 
 .runs > li:first-child {
@@ -629,11 +638,11 @@ h3 {
 }
 
 .track .done {
-  background: var(--blue);
+  background: var(--work);
 }
 
 .track .late {
-  background: var(--pale);
+  background: var(--kept);
 }
 
 .track .late.flagged {
@@ -665,7 +674,7 @@ h3 {
 .bar i {
   display: block;
   height: 100%;
-  background: var(--blue);
+  background: var(--work);
 }
 
 .flags {
@@ -689,7 +698,7 @@ h3 {
   margin-right: 0.5rem;
   border-radius: 50%;
   background: var(--amber);
-  color: #17181a;
+  color: var(--on-amber);
   font-weight: 700;
   font-size: 0.85rem;
   line-height: 1.15rem;
@@ -720,9 +729,13 @@ h3 {
 }
 
 .nothing {
-  color: var(--soft);
+  color: var(--soft-on-plane);
   margin-top: 0.5rem;
   font-size: 1.125rem;
+}
+
+.card .nothing {
+  color: var(--soft);
 }
 
 /* One run, and the question before it is stopped */
@@ -785,8 +798,8 @@ dialog::backdrop {
 }
 
 .state[data-state="running"]::before {
-  border-color: var(--blue);
-  background: var(--blue);
+  border-color: var(--work);
+  background: var(--work);
 }
 
 .state[data-state="failed"]::before,
@@ -823,7 +836,7 @@ dd {
   flex-direction: column;
   padding: 0;
   border-top: 1px solid var(--hair);
-  background: var(--plane);
+  background: var(--well);
 }
 
 .earlier {
@@ -900,7 +913,7 @@ pre:focus-visible {
   align-items: center;
   gap: 0.5rem 1rem;
   margin-top: 1.25rem;
-  color: var(--soft);
+  color: var(--soft-on-plane);
 }
 
 .filters label {
@@ -941,7 +954,7 @@ main {
 
 .back::before {
   content: "← ";
-  color: var(--soft);
+  color: var(--soft-on-plane);
 }
 
 .back a,
@@ -1019,11 +1032,11 @@ i.ran,
 i.passed,
 i.real,
 i.farLess {
-  background: var(--blue);
+  background: var(--work);
 }
 
 i.less {
-  background: var(--pale);
+  background: var(--kept);
 }
 
 i.right,
@@ -1047,7 +1060,7 @@ i.failed {
 .column.ran,
 .column.passed,
 circle.real {
-  fill: var(--blue);
+  fill: var(--work);
 }
 
 .column.waited {
@@ -1095,7 +1108,7 @@ circle.real {
 }
 
 .wide tbody tr:hover > * {
-  background: color-mix(in srgb, var(--wash) 45%, var(--card));
+  background: var(--hover);
 }
 
 /* The name stays while the numbers move. */
@@ -1177,7 +1190,7 @@ circle.real {
 }
 
 .last .state[data-state="passed"]::before {
-  border-color: var(--blue);
+  border-color: var(--work);
 }
 
 .small {
