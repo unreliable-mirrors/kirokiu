@@ -65,6 +65,16 @@ describe.concurrent("the priority of a run", () => {
     expect(inner).toEqual({ exitCode: 0, stdout: String(lower), stderr: "" });
   }, 60_000);
 
+  test.if(process.platform === "darwin")("macOS takes the work of a run for utility, and that of one in the background stays there", async () => {
+    await using world = await World.open();
+    const look = ["sh", "-c", "ps -o pri= -p $$"];
+    const spawned = [run(...look), ["taskpolicy", "-c", "background", ...run(...look)]];
+    const [usual, background] = await Promise.all(spawned.map((words) => outcome(world.spawn(words, atOnce))));
+    // Ordinary programs have 31. What GitHub's own program starts has 20 too, so there only the second says something.
+    expect(Number(usual!.stdout)).toBeWithin(10, 21);
+    expect(Number(background!.stdout)).toBeWithin(0, 5);
+  }, 60_000);
+
   test.if(onWindows)("the runner has its own one back right after the start, also a higher one and after a failure", async () => {
     const code = `
       import { getPriority, setPriority } from "node:os";

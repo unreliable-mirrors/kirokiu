@@ -4,6 +4,7 @@
 
 import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { constants, getPriority, setPriority } from "node:os";
+import { isUtilityAtMost } from "./posix.ts";
 import type { Program } from "./program.ts";
 import { kernel32 } from "./windows.ts";
 
@@ -19,7 +20,7 @@ export function priorityOf(pid: number): number | null {
   }
 }
 
-/** Back to that of ordinary programs, if this process has a lower one. macOS and Linux allow that only to root. */
+/** Back to that of ordinary programs, if this process has a lower one. macOS and Linux don't let a user do that. */
 export function beOrdinary(): void {
   if ((priorityOf(process.pid) ?? ordinary) > ordinary) trySet(ordinary);
 }
@@ -66,11 +67,12 @@ const systemFolders = "/usr/bin:/bin:/usr/sbin:/run/current-system/sw/bin";
  *
  * macOS writes the number of `nice` down, and its scheduler doesn't heed it, not even 19. What counts there is the
  * sort of work, and `taskpolicy` allows all in the run at most "utility": below ordinary programs, and above "background",
- * which hardly gets anything beside others. The number is still set, as it is what anybody can see and ask for.
+ * which hardly gets anything beside others. It would also lift one that is in the background already, so not then. The
+ * number is still set, as it is what anybody can see and ask for.
  */
 export function throughNice({ path, words: [name = "", ...args] }: Program, PATH = ""): string[] | null {
   const own = priorityOf(process.pid);
-  const clamp = process.platform === "darwin" ? Bun.which("taskpolicy", { PATH: systemFolders }) : null;
+  const clamp = process.platform === "darwin" && !isUtilityAtMost() ? Bun.which("taskpolicy", { PATH: systemFolders }) : null;
   if (own === null || (own >= lower && !clamp)) return null;
   const nice = Bun.which("nice", { PATH: systemFolders });
   if (!nice) return null;

@@ -99,7 +99,7 @@ export async function runService(home: string, log: Log, surroundings = usual): 
   files.removeStartError(home);
   log(`Started: version ${ownHello.version}, port ${config.port}`);
   if ((priorityOf(process.pid) ?? 0) > 0) {
-    log("It has a lower priority than ordinary programs, as a program with a lower one started it, such as a run. Only an administrator could change that");
+    log("It has a lower priority than ordinary programs, as a program with a lower one started it, such as a run, and the system doesn't let it go back");
   }
 
   let cleanedAt = 0;

@@ -67,10 +67,11 @@ Then delete the folder `~/.kirokiu/`. It has the history, the logs, and the copi
 When runs want every processor, the system serves the programs with a normal priority first, such as your editor and browser. Nothing has to be set for it.
 
 - **Windows:** the command has the priority "below normal".
-- **macOS and Linux:** it has a `nice` of 10. On Linux its whole session gets that too (`/proc/<id>/autogroup`), as most systems divide the processors among sessions first. What the command starts in yet another session has only the `nice`. And where cgroups divide the processors, as in containers and on some desktops, `nice` doesn't reach past its own group.
+- **macOS:** its work counts as "utility" (`taskpolicy -c utility`), and it has a `nice` of 10, which macOS itself doesn't heed.
+- **Linux:** it has a `nice` of 10. Its whole session gets that too (`/proc/<id>/autogroup`), as most systems divide the processors among sessions first. What the command starts in yet another session has only the `nice`. And where cgroups divide the processors, as in containers and on some desktops, `nice` doesn't reach past its own group.
 - **If it can't be set,** as on a computer without `nice`, the run goes on as if nothing were.
 - **A `hold` changes no priority,** as its caller isn't kirokiu's.
-- **A service that was started from inside a run** goes back to the normal priority on Windows. On macOS and Linux only root may do that, so there it stays lower, and `service.log` and `kirokiu doctor` say so. `kirokiu service stop`, and the next command outside of a run starts a normal one.
+- **A service that was started from inside a run** goes back to the normal priority on Windows. macOS and Linux don't let a user do that, so there it stays lower, and `service.log` and `kirokiu doctor` say so. `kirokiu service stop`, and the next command outside of a run starts a normal one.
 
 ## Staying awake
 While something runs, the service asks the system not to go to sleep by itself, and takes that back within about 2 seconds after the last run ends. A `hold` that has its turn counts too, and what only waits doesn't. The screen may go off, and who closes the lid or chooses to sleep still gets that.
