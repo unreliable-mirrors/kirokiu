@@ -1,6 +1,6 @@
 // What a run starts has a lower priority than ordinary programs, so that the system itself gives way to the person. It
 // has to be so from the command's first moment, or what the command starts at once would get away from it. So nobody
-// changes it afterwards: on Windows the command is born with it, and elsewhere `nice` has it and becomes the command.
+// changes it afterwards: on Windows the command is born with it, and elsewhere `nice` gets it and becomes the command.
 
 import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { constants, getPriority, setPriority } from "node:os";
@@ -58,18 +58,23 @@ function trySet(priority: number): boolean {
 }
 
 /** Never one from PATH, which may be anybody's. The last folder is that of NixOS. */
-const systemFolders = "/usr/bin:/bin:/run/current-system/sw/bin";
+const systemFolders = "/usr/bin:/bin:/usr/sbin:/run/current-system/sw/bin";
 
 /**
  * On macOS and Linux, where this process couldn't get its own priority back: the words that start the program through
  * `nice`. It keeps the process id and the environment. Null if there is no `nice`, or nothing to lower.
+ *
+ * macOS writes the number of `nice` down, and its scheduler doesn't heed it, not even 19. What counts there is the
+ * sort of work, and `taskpolicy` allows all in the run at most "utility": below ordinary programs, and above "background",
+ * which hardly gets anything beside others. The number is still set, as it is what anybody can see and ask for.
  */
 export function throughNice({ path, words: [name = "", ...args] }: Program, PATH = ""): string[] | null {
   const own = priorityOf(process.pid);
-  if (own === null || own >= lower) return null;
+  const clamp = process.platform === "darwin" ? Bun.which("taskpolicy", { PATH: systemFolders }) : null;
+  if (own === null || (own >= lower && !clamp)) return null;
   const nice = Bun.which("nice", { PATH: systemFolders });
   if (!nice) return null;
-  const before = [nice, "-n", String(lower - own), "--"];
+  const before = [...(clamp ? [clamp, "-c", "utility"] : []), nice, "-n", String(Math.max(0, lower - own)), "--"];
   // Not every `nice` knows what to do with these.
   if (isForSh(path)) return [...before, "/bin/sh", path, ...args];
   // By its name, as that is what the program gets to see. An empty folder in PATH means the working folder, where
