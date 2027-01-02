@@ -114,7 +114,7 @@ async function service(places: Places): Promise<Finding[]> {
   if (running) {
     const status = await running.status().catch((error: Error) => error);
     if (status instanceof Error) {
-      return [...findings, wrong(`The service (process ${running.pid}) doesn't answer: ${status.message}`, `Look into ${serviceLogFile(places.home)}. If nothing there helps, ask the user to end process ${running.pid}: runs go on, and the next command starts a new service`)];
+      return [...findings, wrong(`The service (process ${running.pid}) doesn't answer: ${status.message}`, `Look into ${serviceLogFile(places.home)}. If nothing there helps, ask the user to run kirokiu service stop, which ends it by force if it must: runs go on, and the next command starts a new service`)];
     }
     findings.push(right(`The service runs: version ${status.version}, process ${running.pid}, port ${running.port}`));
     if (running.port !== port) findings.push(note(`config.json says port ${port} by now`, "kirokiu service stop, and the next command starts it there"));

@@ -144,7 +144,7 @@ async function lockUnlessOther(home: string): Promise<(() => void) | null> {
     if (other && (await answers(other))) return null;
     if (Date.now() > giveUpAt) {
       const who = other ? `process ${other.pid}` : "another process";
-      throw new KirokiuError(`A service is there already (${who}), but it doesn't answer. Stop that process`);
+      throw new KirokiuError(`A service is there already (${who}), but it doesn't answer. A person can end it: kirokiu service stop`);
     }
     await Bun.sleep(50);
   }
