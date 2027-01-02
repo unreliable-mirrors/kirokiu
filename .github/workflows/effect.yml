@@ -1,0 +1,49 @@
+# Only for the measurement of one issue. It is taken out again.
+name: Effect
+on: push
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  effect:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: |
+          git worktree add ../before 63cf976
+          git worktree add ../five HEAD
+          git worktree add ../nosession HEAD
+          sed -i.bak 's/PRIORITY_BELOW_NORMAL: lower/PRIORITY_BELOW_NORMAL: _x/; s/^\/\*\* How far below/const lower = 5;\n&/' ../five/src/platform/priority.ts
+          sed -i.bak 's/"linux" ||/"never" ||/' ../nosession/src/platform/priority.ts
+          head -20 ../five/src/platform/priority.ts
+      - run: |
+          cat /proc/self/autogroup /proc/self/cgroup /proc/sys/kernel/sched_autogroup_enabled /sys/fs/cgroup/cgroup.subtree_control || true
+          uname -a
+      - if: runner.os != 'Linux'
+        run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts
+      - if: runner.os == 'Linux'
+        run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts ../nosession/src/cli.ts
+      # Each run in a cgroup of its own, as some desktops have it for each app.
+      - if: runner.os == 'Linux'
+        run: |
+          B=$(command -v bun)
+          for copy in ../before .; do
+            sudo systemd-run --quiet --scope -p CPUWeight=100 --uid=$(id -u) env CI=1 PATH="$PATH" HOME="$HOME" $B $copy/src/cli.ts run x -- $B scripts/priority-effect.ts busy 4 > busy.txt &
+            sleep 1.5
+            echo "$copy, each in its own cgroup:"
+            sudo systemd-run --quiet --scope -p CPUWeight=100 --uid=$(id -u) $B scripts/priority-effect.ts wants-one
+            wait
+          done
