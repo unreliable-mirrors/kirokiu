@@ -288,7 +288,9 @@ The service reads them when it starts. After a change, `kirokiu service stop`: t
 - **Turned on while runs go on,** those get files as far as there are any, and nothing new starts until there is room. **Turned off,** the files stay until the runs that have them end.
 
 ## The service
-The first command that needs it starts it, for this user alone. It listens only on 127.0.0.1, and only programs that can read `service.json` can talk to it. `kirokiu service status` shows whether it runs, `kirokiu service stop` ends it without touching the runs, and `service.log` says what went wrong. It ends by itself if somebody deletes its folder.
+The first command that needs it starts it, for this user alone. It listens only on 127.0.0.1, and only programs that can read `service.json` can talk to it. `kirokiu service status` shows whether it runs, and `service.log` says what went wrong. It ends by itself if somebody deletes its folder.
+
+`kirokiu service stop` ends it without touching the runs. If the computer is so busy that it doesn't answer, this waits up to 30 seconds, and then ends its process by force, once it is sure that it is the service. Nothing else ever does that: commands that find it slow wait or give up.
 
 ## Working on it
 `bun install`, then `bun run check` for the typecheck and all tests. Each command is one file in `src/commands/`.

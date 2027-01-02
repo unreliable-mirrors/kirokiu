@@ -62,7 +62,8 @@ function parentOf(pid: number): ProcessId | null {
   return parent && own && BigInt(parent.started) <= BigInt(own) ? parent : null;
 }
 
-function commandLineOf(pid: number): string | null {
+/** As it was given to Windows, in one piece. Null if it can't be read. */
+export function commandLineOf(pid: number): string | null {
   const commandLineInformation = 60;
   // The longest line that Windows takes, after its length and where it is.
   const info = new DataView(new ArrayBuffer(16 + 2 * 32_768));
