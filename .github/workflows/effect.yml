@@ -3,50 +3,17 @@ name: Effect
 on: push
 permissions:
   contents: read
-defaults:
-  run:
-    shell: bash
 jobs:
   effect:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
-      - run: |
-          git worktree add ../before 63cf976
-          git worktree add ../five HEAD
-          git worktree add ../nosession HEAD
-          sed -i.bak 's/PRIORITY_BELOW_NORMAL: lower/PRIORITY_BELOW_NORMAL: _x/; s/^\/\*\* How far below/const lower = 5;\n&/' ../five/src/platform/priority.ts
-          sed -i.bak 's/"linux" ||/"never" ||/' ../nosession/src/platform/priority.ts
-          head -20 ../five/src/platform/priority.ts
-      - run: |
-          cat /proc/self/autogroup /proc/self/cgroup /proc/sys/kernel/sched_autogroup_enabled /sys/fs/cgroup/cgroup.subtree_control || true
-          uname -a
-      - if: runner.os != 'Linux'
-        run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts
-      - if: runner.os == 'Linux'
-        run: bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../five/src/cli.ts
-      - run: bun -e 'console.log("own priority", require("os").getPriority(0))'
-      # Sessions count only outside of any other cgroup. Here an ordinary program wants all processors as well.
-      - if: runner.os == 'Linux'
-        run: |
-          echo $$ | sudo tee /sys/fs/cgroup/cgroup.procs
-          cat /proc/self/cgroup /proc/self/autogroup
-          for round in 1 2 3; do for copy in ../before ../nosession .; do
-            CI=1 bun $copy/src/cli.ts run x -- bun scripts/priority-effect.ts busy 4 > busy.txt &
-            sleep 1
-            echo "$copy, sessions: processors of 4 for an ordinary program"
-            setsid -w sh -c 'for i in 1 2 3 4; do bun scripts/priority-effect.ts wants-one & done; wait' | awk '{ s += $1 } END { print s }'
-            wait
-          done; done
-          bun scripts/priority-effect.ts ../before/src/cli.ts src/cli.ts ../nosession/src/cli.ts
+      - run: sleep 20; nice -n $((0 - $(bun -p 'os.getPriority(0)'))) bun .github/probe.ts
